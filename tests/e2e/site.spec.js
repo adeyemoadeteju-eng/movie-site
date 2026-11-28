@@ -53,6 +53,51 @@ test('homepage TileGrid renders popular and recent shelves without a runtime err
   expect(pageErrors).toEqual([]);
 });
 
+test('Surprise Me selects a random anime from the full catalogue, not the homepage popular list', async ({ page }) => {
+  await page.addInitScript(() => { Math.random = () => 0.5; });
+  await page.route('**/anime/home', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      popular: [{ id: 98201, title: { english: 'Homepage Popular Only' }, format: 'TV', genres: ['Action'], isAdult: false }],
+      recent: []
+    })
+  }));
+
+  const requestedPages = [];
+  await page.route('**/anime/filter?*', route => {
+    const url = new URL(route.request().url());
+    const pageNumber = Number(url.searchParams.get('page') || 1);
+    requestedPages.push(pageNumber);
+    const results = pageNumber === 1
+      ? Array.from({ length: 50 }, (_, index) => ({
+          id: 98200 + index,
+          title: { english: 'First Catalogue Page ' + index },
+          format: 'TV',
+          genres: ['Action'],
+          isAdult: false
+        }))
+      : [{
+          id: 99121,
+          title: { english: 'Random Catalogue Selection' },
+          format: 'TV',
+          genres: ['Mystery'],
+          isAdult: false
+        }];
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ page: pageNumber, perPage: 50, total: 2000, hasNextPage: pageNumber < 40, results })
+    });
+  });
+
+  await page.goto(pagePath);
+  await page.getByRole('button', { name: 'Surprise me' }).click();
+  await expect.poll(() => page.url()).toContain('#/anime/99121');
+  expect(requestedPages).toContain(1);
+  expect(requestedPages).toContain(21);
+});
+
 test('ani.pm is checked before alternatives and becomes the default source', async ({ page }) => {
   await page.route('**/anime/info/8126', route => route.fulfill({
     status: 200, contentType: 'application/json',
