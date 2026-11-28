@@ -93,7 +93,7 @@ test('Surprise Me selects a random anime from the full catalogue, not the homepa
 
   await page.goto(pagePath);
   await page.getByRole('button', { name: 'Surprise me' }).click();
-  await expect(page).toHaveURL(/#\\/anime\\/99121$/);
+  await expect.poll(() => page.url()).toContain('#/anime/99121');
   expect(requestedPages).toContain(1);
   expect(requestedPages).toContain(21);
 });
