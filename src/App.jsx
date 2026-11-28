@@ -126,8 +126,17 @@ function isFireflyWedding(anime){
  const names=[anime?.title?.english,anime?.title?.romaji,anime?.title?.native,anime?.name].filter(Boolean).join(' ').toLowerCase();
  return /firefly\s*wedding|hotaru\s*no\s*yomeiri/.test(names);
 }
+function isApothecaryDiaries(anime){
+ const normalize=value=>String(value||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+ const names=[anime?.title?.english,anime?.title?.romaji,anime?.title?.native,anime?.name].filter(Boolean).map(normalize);
+ const knownNames=new Set(['the apothecary diaries','kusuriya no hitorigoto','薬屋のひとりごと']);
+ return names.some(name=>{
+  const base=name.replace(/\s+(?:season\s+\d+|\d+(?:st|nd|rd|th)?\s+season)(?:\s+part\s+\d+)?$/,'').trim();
+  return knownNames.has(base);
+ });
+}
 function isAdultAnime(anime){
- if(isFireflyWedding(anime))return false;
+ if(isFireflyWedding(anime)||isApothecaryDiaries(anime))return false;
  if(anime?.isAdult===true)return true;
  if((anime?.genres||[]).some(value=>String(value||'').trim().toLowerCase()==='hentai'))return true;
  return (anime?.tags||[]).some(tag=>String(tag?.name||tag||'').trim().toLowerCase()==='hentai'||tag?.isAdult===true);
