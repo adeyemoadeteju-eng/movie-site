@@ -127,7 +127,7 @@ function isFireflyWedding(anime){
  return /firefly\s*wedding|hotaru\s*no\s*yomeiri/.test(names);
 }
 function isApothecaryDiaries(anime){
- const normalize=value=>String(value||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+ const normalize=value=>String(value||'').toLowerCase().replace(/[^\w\u3040-\u30ff\u3400-\u9fff]+/g,' ').trim();
  const names=[anime?.title?.english,anime?.title?.romaji,anime?.title?.native,anime?.name].filter(Boolean).map(normalize);
  const knownNames=new Set(['the apothecary diaries','kusuriya no hitorigoto','薬屋のひとりごと']);
  return names.some(name=>{
