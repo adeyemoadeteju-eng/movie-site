@@ -223,6 +223,76 @@ test('adult and hentai titles stay out of discovery, search, and direct title pa
   expect(dubRequests).toBe(0);
 });
 
+test('The Apothecary Diaries season entries stay available while actual hentai stays blocked', async ({ page }) => {
+  const apothecary = {
+    id: 99031,
+    title: {
+      english: 'The Apothecary Diaries Season 3',
+      romaji: 'Kusuriya no Hitorigoto 3rd Season',
+      native: '薬屋のひとりごと'
+    },
+    format: 'TV',
+    seasonYear: 2026,
+    genres: ['Drama', 'Mystery'],
+    tags: [{ name: 'Adult', isAdult: true }],
+    isAdult: true,
+    episodes: 12,
+    coverImage: { large: '' }
+  };
+  const realHentai = {
+    id: 99032,
+    title: { english: 'Hentai Test Title' },
+    format: 'TV',
+    genres: ['Hentai'],
+    isAdult: true
+  };
+
+  await page.route('**/anime/home', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ popular: [apothecary, realHentai], recent: [] })
+  }));
+  await page.route('**/anime/search?**', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ results: [apothecary, realHentai] })
+  }));
+  await page.route('**/anime/info/99031', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify(apothecary)
+  }));
+  await page.route('**/anime/episodes/99031', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ providers: {} })
+  }));
+  await page.route('**/anime/dub-finder/99031?**', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ status: 'no_listings', providers: [] })
+  }));
+  await page.route('**/anime/anime/99031/characters?**', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ characters: [] })
+  }));
+
+  await page.goto(pagePath);
+  await expect(page.locator('.ao-tile').filter({ hasText: 'The Apothecary Diaries Season 3' })).toBeVisible();
+  await expect(page.getByText('Hentai Test Title')).toHaveCount(0);
+
+  await page.locator('.ao-home-search input').fill('Apothecary');
+  await page.locator('.ao-home-search button').click();
+  await expect(page.locator('.ao-results .ao-tile').filter({ hasText: 'The Apothecary Diaries Season 3' })).toBeVisible();
+  await expect(page.getByText('Hentai Test Title')).toHaveCount(0);
+
+  await page.goto(pagePath + '#/anime/99031');
+  await expect(page.getByRole('heading', { name: 'The Apothecary Diaries Season 3' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Watch Now/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Title not available' })).toHaveCount(0);
+});
+
 test('direct watch URLs keep the adult gate ahead of the backup provider lookup', async ({ page }) => {
   let kuhiPlaybackRequests = 0;
   let anivexaRequests = 0;
