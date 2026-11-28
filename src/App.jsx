@@ -506,7 +506,6 @@ function Home(){
    const firstPage=await api('/anime/filter?page=1&per_page='+pageSize+'&sort=POPULARITY_DESC');
    const total=Math.max(0,Number(firstPage.total)||0);
    if(!total)throw new Error('The anime catalogue is empty right now.');
-   const totalPages=Math.max(1,Math.ceil(total/pageSize));
    for(let attempt=0;attempt<20;attempt++){
     const randomIndex=Math.floor(Math.random()*total);
     const page=Math.floor(randomIndex/pageSize)+1;
