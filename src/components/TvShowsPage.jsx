@@ -39,7 +39,9 @@ export default function TvShowsPage({Header,Footer}){
  const [searchParams,setSearchParams]=useSearchParams();
  const [shows,setShows]=useState(readShows);
  const [settings,setSettings]=useState(readSettings);
+ const [apiKeyDraft,setApiKeyDraft]=useState(()=>readSettings().apiKey);
  const [settingsOpen,setSettingsOpen]=useState(false);
+ const [settingsMessage,setSettingsMessage]=useState('');
  const [title,setTitle]=useState('');
  const [tmdbId,setTmdbId]=useState('');
  const [poster,setPoster]=useState('');
@@ -89,10 +91,11 @@ export default function TvShowsPage({Header,Footer}){
   if(String(id)===showId)navigate('/tv');
  };
  const saveApiKey=()=>{
-  if(!apiKey){setFormMessage('Enter an API key before saving.');return;}
-  setSettings({apiKey});
+  const cleanKey=apiKeyDraft.trim();
+  if(!cleanKey){setSettingsMessage('Enter an API key before saving.');return;}
+  setSettings({apiKey:cleanKey});
+  setSettingsMessage('TV player key saved on this device.');
   setSettingsOpen(false);
-  setFormMessage('TV player key saved on this device.');
  };
  const openEpisode=()=>{
   if(!currentShow)return;
@@ -120,10 +123,10 @@ export default function TvShowsPage({Header,Footer}){
  return <>{Header&&<Header showSearch={false}/>}<main className="ao-main ao-tv-page">
   <section className="ao-tv-hero">
    <div><span className="ao-tv-kicker">A SEPARATE SPACE FOR YOUR SERIES</span><h1>{currentShow?currentShow.title:'TV Shows'}</h1><p>{currentShow?'Choose a season and episode, then open the embedded player.':'Keep your TV series separate from anime. Add a show with its TMDB ID to build your personal library.'}</p></div>
-   {currentShow?<Link className="ao-tv-secondary" to="/tv">← Back to TV library</Link>:<button className="ao-tv-secondary" type="button" onClick={()=>setSettingsOpen(value=>!value)}>Player settings</button>}
+   <div className="ao-tv-hero-actions">{currentShow&&<Link className="ao-tv-secondary" to="/tv">← Back to TV library</Link>}<button className="ao-tv-secondary" type="button" onClick={()=>setSettingsOpen(value=>!value)}>Player settings</button></div>
   </section>
 
-  {settingsOpen&&<section className="ao-tv-settings" aria-label="TV player settings"><div><b>NexStream player key</b><p>The demo key is prefilled. Replace it with a key authorized for your site if the provider rejects the embed. The key is stored in this browser and appears in the iframe URL.</p></div><label>API key<input type="password" autoComplete="off" value={settings.apiKey} onChange={event=>setSettings(value=>({...value,apiKey:event.target.value}))}/></label><div className="ao-tv-settings-actions"><button type="button" onClick={saveApiKey}>Save key</button><button type="button" className="ao-tv-quiet" onClick={()=>setSettingsOpen(false)}>Cancel</button></div></section>}
+  {settingsOpen&&<section className="ao-tv-settings" aria-label="TV player settings"><div><b>NexStream player key</b><p>The demo key is prefilled. Replace it with a key authorized for your site if the provider rejects the embed. The key is stored in this browser and appears in the iframe URL.</p></div><label>API key<input type="password" autoComplete="off" value={apiKeyDraft} onChange={event=>setApiKeyDraft(event.target.value)}/></label><div className="ao-tv-settings-actions"><button type="button" onClick={saveApiKey}>Save key</button><button type="button" className="ao-tv-quiet" onClick={()=>setSettingsOpen(false)}>Cancel</button></div>{settingsMessage&&<p className="ao-tv-form-message" role="status">{settingsMessage}</p>}</section>}
 
   {currentShow?<section className="ao-tv-watch">
    <div className="ao-tv-episode-controls">
