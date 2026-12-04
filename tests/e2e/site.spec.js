@@ -106,6 +106,9 @@ test('TMDB TV catalogue search, episode guide and EmbedWave/frameXTV/BingeAPI pr
     if (path === 'trending/tv/week') body = { results: [{ id: 1399, name: 'Example Test Series', poster_path: null, backdrop_path: null, first_air_date: '2011-04-17', vote_average: 8.5, genre_ids: [18], overview: 'A test series.' }] };
     else if (path === 'tv/popular') body = { results: [] };
     else if (path === 'genre/tv/list') body = { genres: [{ id: 18, name: 'Drama' }] };
+    else if (path === 'trending/movie/week' || path === 'movie/popular') body = { results: [] };
+    else if (path === 'genre/movie/list') body = { genres: [{ id: 18, name: 'Drama' }] };
+    else if (path === 'search/movie') body = { results: [] };
     else if (path === 'search/tv') body = { results: [{ id: 1399, name: 'Example Test Series', poster_path: null, first_air_date: '2011-04-17', vote_average: 8.5, genre_ids: [18] }] };
     else if (path === 'tv/1399') body = { id: 1399, name: 'Example Test Series', poster_path: null, backdrop_path: null, first_air_date: '2011-04-17', vote_average: 8.5, number_of_seasons: 1, number_of_episodes: 2, status: 'Ended', overview: 'A test series.', seasons: [{ id: 10, season_number: 1, name: 'Season 1' }] };
     else if (path === 'tv/1399/season/1') body = { id: 10, episodes: [{ id: 101, episode_number: 1, name: 'Pilot', air_date: '2011-04-17', overview: 'First episode.' }, { id: 102, episode_number: 2, name: 'Second Episode', air_date: '2011-04-24', overview: 'Second episode.' }] };
@@ -128,7 +131,7 @@ test('TMDB TV catalogue search, episode guide and EmbedWave/frameXTV/BingeAPI pr
   await page.getByRole('button', { name: 'Browse shows ↓' }).click();
   await expect(page.locator('#tv-catalogue')).toBeInViewport();
 
-  await page.getByLabel('Search TV shows').fill('Example Test');
+  await page.getByLabel('Search TV shows and movies').fill('Example Test');
   await page.getByRole('link', { name: /Example Test Series/ }).first().click();
   await expect(page.getByRole('heading', { name: 'Example Test Series' })).toBeVisible();
   await expect(page.getByText('A test series.')).toBeVisible();
@@ -175,6 +178,40 @@ test('TMDB TV catalogue search, episode guide and EmbedWave/frameXTV/BingeAPI pr
   await page.getByRole('button', { name: 'Remove from My TV Shows' }).click();
   await expect.poll(async () => page.evaluate(() => JSON.parse(localStorage.getItem('aniorbit-owned-tv-shows-v1') || '[]').length)).toBe(0);
 });
+test('movies appear in TV Shows and play with the EmbedWave movie route', async ({ page }) => {
+  await page.route('**/api/tv/**', async route => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace(/^\/api\/tv\//, '');
+    let body = {};
+    if (path === 'trending/tv/week' || path === 'tv/popular' || path === 'genre/tv/list') body = { results: [], genres: [] };
+    else if (path === 'trending/movie/week') body = { results: [{ id: 550, title: 'Example Test Movie', poster_path: null, backdrop_path: null, release_date: '1999-10-15', vote_average: 8.2, genre_ids: [18], overview: 'A movie for the playback test.' }] };
+    else if (path === 'movie/popular') body = { results: [] };
+    else if (path === 'genre/movie/list') body = { genres: [{ id: 18, name: 'Drama' }] };
+    else if (path === 'movie/550') body = { id: 550, title: 'Example Test Movie', poster_path: null, backdrop_path: null, release_date: '1999-10-15', vote_average: 8.2, runtime: 122, status: 'Released', genres: [{ id: 18, name: 'Drama' }], overview: 'A movie for the playback test.' };
+    else return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'Not found' }) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  await page.route('https://embedwave.cc/embed/movie/**', route => route.fulfill({
+    status: 200, contentType: 'text/html', body: '<!doctype html><title>EmbedWave movie mock</title>'
+  }));
+
+  await page.goto(pagePath + '#/tv');
+  await expect(page.getByRole('heading', { name: 'Trending Movies' })).toBeVisible();
+  await page.getByRole('link', { name: /Example Test Movie/ }).click();
+  await expect(page.getByRole('heading', { name: 'Example Test Movie' })).toBeVisible();
+  await expect(page.getByText('A movie for the playback test.')).toBeVisible();
+  await page.getByRole('button', { name: 'Play movie' }).click();
+
+  const player = page.locator('.ao-tv-player-v2');
+  await expect(player).toHaveAttribute('src', 'https://embedwave.cc/embed/movie/550');
+  await expect(page.locator('.ao-tv-player-wrap')).toBeInViewport();
+  await expect(player).toHaveAttribute('referrerpolicy', 'no-referrer');
+  await expect(page.getByText('NOW PLAYING · EMBEDWAVE')).toBeVisible();
+
+  await page.getByRole('button', { name: /Add to My Movies/ }).click();
+  await expect(page.getByRole('button', { name: /Remove from My Movies/ })).toBeVisible();
+});
+
 test('ani.pm is checked before alternatives and becomes the default source', async ({ page }) => {
   await page.route('**/anime/info/8126', route => route.fulfill({
     status: 200, contentType: 'application/json',
