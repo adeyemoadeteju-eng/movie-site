@@ -21,7 +21,7 @@ function readMovies(){
 function readSettings(){
  try{
   const saved=JSON.parse(localStorage.getItem(SETTINGS_KEY)||'{}');
-  const provider=['cinesrc','embedwave','framextv','bingeapi'].includes(saved.provider)?saved.provider:'cinesrc';
+  const provider=saved.provider==='embedwave'&&!saved.movieProvider?'cinesrc':(['cinesrc','embedwave','framextv','bingeapi'].includes(saved.provider)?saved.provider:'cinesrc');
   const movieProvider=['cinesrc','embedwave'].includes(saved.movieProvider)?saved.movieProvider:'cinesrc';
   return {provider,movieProvider,bingeApiTemplate:typeof saved.bingeApiTemplate==='string'?saved.bingeApiTemplate:''};
  }catch{return {provider:'cinesrc',movieProvider:'cinesrc',bingeApiTemplate:''};}
@@ -374,10 +374,12 @@ useEffect(()=>{
  const chooseEpisode=number=>{setEpisodeNumber(number);setProgress('0');lastProgressRef.current=0;setPlayerError(false);setTvPlayerUrl('');setTvBackupActive(false);setSearchParams({season:String(seasonNumber),episode:String(number)});};
  const chooseSeason=number=>{setSeasonNumber(Number(number));setProgress('0');lastProgressRef.current=0;setPlayerError(false);setTvPlayerUrl('');setTvBackupActive(false);setSearchParams({season:String(number),episode:'1'});};
  const playEpisode=()=>{
-  if(!detail||!providerReady||!embedUrl)return;
-  saveEpisodePosition();setPlayerError(false);setTvBackupActive(false);setTvPlayerUrl(embedUrl);
+  const seconds=Math.max(0,Math.floor(Number(progress)||0));
+  const playerUrl=detail?buildPlayerUrl(settings,detail,seasonNumber,episodeNumber,seconds):'';
+  if(!detail||!providerReady||!playerUrl)return;
+  saveEpisodePosition();setPlayerError(false);setTvBackupActive(false);setTvPlayerUrl(playerUrl);
   const params={season:String(seasonNumber),episode:String(episodeNumber),play:'1'};
-  const seconds=Math.max(0,Math.floor(Number(progress)||0));if(seconds>0)params.progress=String(seconds);
+  if(seconds>0)params.progress=String(seconds);
   setSearchParams(params);
  };
  const stepEpisode=direction=>{
