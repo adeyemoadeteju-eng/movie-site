@@ -98,6 +98,44 @@ test('Surprise Me selects a random anime from the full catalogue, not the homepa
   expect(requestedPages).toContain(21);
 });
 
+test('TV Shows stay separate from anime and generate the NexStream season and episode embed URL', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('aniorbit-tv-settings-v1', JSON.stringify({ apiKey: 'TEST_TV_KEY_123' }));
+  });
+  let embedRequested = '';
+  await page.route('https://api.codespecters.com/embed/tv/**', async route => {
+    embedRequested = route.request().url();
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: '<!doctype html><title>TV embed mock</title>'
+    });
+  });
+
+  await page.goto(pagePath + '#/tv');
+  await expect(page.getByRole('heading', { name: 'TV Shows' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Discover' })).toBeVisible();
+  await page.getByLabel('Show title').fill('Example Test Series');
+  await page.getByLabel('TMDB ID').fill('1399');
+  await page.getByRole('button', { name: 'Add show' }).click();
+  await expect(page.getByRole('status')).toContainText('Example Test Series was added');
+  await page.getByRole('link', { name: /Example Test Series/ }).click();
+
+  await expect(page.getByRole('heading', { name: 'Example Test Series' })).toBeVisible();
+  await page.getByLabel('Season').fill('2');
+  await page.getByLabel('Episode').fill('7');
+  await page.getByLabel('Start at (seconds)').fill('95');
+  await page.getByRole('button', { name: 'Play episode' }).click();
+
+  const frame = page.locator('.ao-tv-player');
+  await expect(frame).toHaveAttribute(
+    'src',
+    'https://api.codespecters.com/embed/tv/1399/2/7?apikey=TEST_TV_KEY_123&progress=95'
+  );
+  await expect.poll(() => embedRequested).toContain('/embed/tv/1399/2/7?');
+  await expect(page).toHaveURL(/#\\/tv\\/1399\\?/);
+});
+
 test('ani.pm is checked before alternatives and becomes the default source', async ({ page }) => {
   await page.route('**/anime/info/8126', route => route.fulfill({
     status: 200, contentType: 'application/json',
