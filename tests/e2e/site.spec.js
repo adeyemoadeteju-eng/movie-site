@@ -257,7 +257,7 @@ test('closed account dialog stays hidden and does not block the site', async ({ 
   await expect(accountBackdrop).toBeHidden();
 
   // The search flow must still accept a real click after the dialog closes.
-  await page.locator('.ao-home-search input').fill('Safe');
+  await page.locator('.ao-appbar .ao-search input').fill('Safe');
   await page.locator('.ao-appbar .ao-search button').click();
   await expect(page.locator('.ao-results .ao-grid .ao-tile').first()).toBeVisible();
 });
@@ -298,8 +298,8 @@ test('adult and hentai titles stay out of discovery, search, and direct title pa
   await page.goto(pagePath);
   await expect(page.locator('.ao-tile').filter({ hasText: 'Safe Home Pick' })).toBeVisible();
   await expect(page.getByText('Adult Home Pick')).toHaveCount(0);
-  await page.locator('.ao-home-search input').fill('test');
-  await page.locator('.ao-home-search button').click();
+  await page.locator('.ao-appbar .ao-search input').fill('test');
+  await page.locator('.ao-appbar .ao-search button').click();
   await expect(page.locator('.ao-tile').filter({ hasText: 'Safe Search Pick' })).toBeVisible();
   await expect(page.getByText('Hentai Search Pick')).toHaveCount(0);
 
@@ -368,8 +368,8 @@ test('The Apothecary Diaries season entries stay available while actual hentai s
   await expect(page.locator('.ao-tile').filter({ hasText: 'The Apothecary Diaries Season 3' })).toBeVisible();
   await expect(page.getByText('Hentai Test Title')).toHaveCount(0);
 
-  await page.locator('.ao-home-search input').fill('Apothecary');
-  await page.locator('.ao-home-search button').click();
+  await page.locator('.ao-appbar .ao-search input').fill('Apothecary');
+  await page.locator('.ao-appbar .ao-search button').click();
   await expect(page.locator('.ao-results .ao-tile').filter({ hasText: 'The Apothecary Diaries Season 3' })).toBeVisible();
   await expect(page.getByText('Hentai Test Title')).toHaveCount(0);
 
@@ -1746,8 +1746,8 @@ test('homepage shelves scroll horizontally while search results stay in a scan-f
   await page.getByRole('button', { name: 'Scroll Most Popular right' }).click();
   await expect.poll(() => popularRail.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
 
-  await page.locator('.ao-home-search input').fill('Search Grid');
-  await page.locator('.ao-home-search button').click();
+  await page.locator('.ao-appbar .ao-search input').fill('Search Grid');
+  await page.locator('.ao-appbar .ao-search button').click();
   await expect(page.getByText('Search Grid Result')).toBeVisible();
   await expect(page.locator('.ao-results .ao-grid')).toBeVisible();
   await expect(page.locator('.ao-results .ao-grid-rail')).toHaveCount(0);
