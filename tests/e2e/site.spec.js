@@ -174,7 +174,7 @@ test('TMDB TV catalogue uses CineSrc first, tracks progress and falls back to Em
     data: { type: 'cinesrc:error', error: 'mock source failure' }
   })));
   await expect(player).toHaveAttribute('src', 'https://embedwave.cc/embed/tv/1399/1/2');
-  await expect(page.getByText('NOW PLAYING · EMBEDWAVE · BACKUP')).toBeVisible();
+  await expect(page.getByText('NOW PLAYING · EmbedWave · Backup')).toBeVisible();
 
   await page.getByRole('button', { name: 'Player · CineSrc' }).click();
   await page.getByLabel('TV playback provider').selectOption('framextv');
