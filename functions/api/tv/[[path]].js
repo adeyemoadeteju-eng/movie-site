@@ -1,13 +1,15 @@
 const TMDB_BASE = "https://api.themoviedb.org/3";
 
 const ALLOWED = [
-  /^trending\/tv\/(day|week)$/,
+  /^trending\/(tv|movie)\/(day|week)$/,
   /^tv\/(popular|top_rated|on_the_air|airing_today)$/,
-  /^search\/tv$/,
-  /^discover\/tv$/,
-  /^genre\/tv\/list$/,
+  /^search\/(tv|movie)$/,
+  /^discover\/(tv|movie)$/,
+  /^genre\/(tv|movie)\/list$/,
+  /^movie\/(popular|top_rated|now_playing|upcoming)$/,
   /^tv\/\d+$/,
-  /^tv\/\d+\/season\/\d+$/
+  /^tv\/\d+\/season\/\d+$/,
+  /^movie\/\d+$/
 ];
 
 function json(data, status = 200, extra = {}) {
@@ -24,21 +26,21 @@ function json(data, status = 200, extra = {}) {
 
 export async function onRequest({ request, env }) {
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405, { Allow: "GET" });
-  if (!env.TMDB_API_KEY) return json({ error: "TV catalogue is not configured yet." }, 503);
+  if (!env.TMDB_API_KEY) return json({ error: "TV and movie catalogue is not configured yet." }, 503);
 
   const incoming = new URL(request.url);
   const route = incoming.pathname.replace(/^\/api\/tv\/?/, "").replace(/\/$/, "");
   if (!ALLOWED.some(pattern => pattern.test(route))) return json({ error: "Unknown TV catalogue endpoint." }, 404);
 
   const target = new URL(TMDB_BASE + "/" + route);
-  const allowedParams = ["page", "query", "language", "with_genres", "sort_by", "first_air_date_year", "include_null_first_air_dates", "timezone"];
+  const allowedParams = ["page", "query", "language", "with_genres", "sort_by", "first_air_date_year", "primary_release_year", "release_date_year", "include_adult", "include_null_first_air_dates", "timezone"];
   for (const key of allowedParams) {
     const value = incoming.searchParams.get(key);
     if (value !== null && value.length <= 120) target.searchParams.set(key, value);
   }
   const page = Number(target.searchParams.get("page") || 1);
   if (!Number.isInteger(page) || page < 1 || page > 500) return json({ error: "Page must be between 1 and 500." }, 400);
-  if (route === "search/tv" && !target.searchParams.get("query")?.trim()) return json({ error: "Enter a show name to search." }, 400);
+  if (route.startsWith("search/") && !target.searchParams.get("query")?.trim()) return json({ error: "Enter a title to search." }, 400);
   target.searchParams.set("api_key", env.TMDB_API_KEY);
 
   try {
