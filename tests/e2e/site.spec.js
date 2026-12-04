@@ -138,6 +138,13 @@ test('TMDB TV catalogue search, episode guide and frameXTV/BingeAPI providers wo
     'src',
     'https://framextv.fun/embed/1399/1/2?autoplay=1&muted=0&t=95'
   );
+  await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', {
+    origin: 'https://framextv.fun',
+    data: { type: 'frameXTV:timeupdate', currentTime: 123 }
+  })));
+  await expect.poll(async () => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('aniorbit-owned-tv-shows-v1') || '[]')[0]?.progressSeconds
+  )).toBe(123);
   await page.getByRole('button', { name: 'Player · frameXTV' }).click();
   await page.getByLabel('TV playback provider').selectOption('bingeapi');
   await page.getByLabel('BingeAPI episode URL template').fill('https://bingeapi.example.test/embed/{tmdbId}/{season}/{episode}?t={progress}');
