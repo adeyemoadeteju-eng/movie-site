@@ -197,12 +197,12 @@ test('TMDB TV catalogue uses CineSrc first, tracks progress and falls back to Em
   await page.getByLabel('TV playback provider').selectOption('bingeapi');
   await page.getByLabel('BingeAPI episode URL template').fill('https://bingeapi.example.test/embed/{tmdbId}/{season}/{episode}?t={progress}');
   await page.getByRole('button', { name: 'Save settings' }).click();
-  await expect(player).toHaveAttribute('src', 'https://bingeapi.example.test/embed/1399/1/2?t=95');
+  await expect(player).toHaveAttribute('src', 'https://bingeapi.example.test/embed/1399/1/2?t=123');
 
   await page.getByRole('button', { name: 'Player · BingeAPI' }).click();
   await page.getByLabel('TV playback provider').selectOption('cinesrc');
   await page.getByRole('button', { name: 'Save settings' }).click();
-  await expect(player).toHaveAttribute('src', cineSrcEpisodeTwo);
+  await expect(player).toHaveAttribute('src', 'https://cinesrc.st/embed/tv/1399?s=1&e=2&autoplay=true&muted=false&back=close&t=123&continueprompt=false');
   await expect(player).toHaveAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
   await expect(page.getByText('NOW PLAYING · CINESRC')).toBeVisible();
   await expect(page.getByText('NexStream', { exact: false })).toHaveCount(0);
