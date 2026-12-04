@@ -258,7 +258,7 @@ test('closed account dialog stays hidden and does not block the site', async ({ 
 
   // The search flow must still accept a real click after the dialog closes.
   await page.locator('.ao-home-search input').fill('Safe');
-  await page.locator('.ao-home-search button').click();
+  await page.locator('.ao-appbar .ao-search button').click();
   await expect(page.locator('.ao-results .ao-grid .ao-tile').first()).toBeVisible();
 });
 
@@ -558,10 +558,10 @@ test('AniOrbit boots without a blank screen and loads its catalogue assets', asy
 
   await page.goto(pagePath);
   await expect(page.locator('.ao-topbar')).toBeVisible();
-  await expect(page.locator('.ao-home-intro')).toBeVisible();
-  await expect(page.locator('.ao-home-intro-brand')).toContainText('AniOrbit');
-  await expect(page.locator('.ao-home-search')).toHaveCSS('border-radius', '999px');
-  await expect(page.locator('.ao-topbar .ao-search')).toBeHidden();
+  await expect(page.locator('.ao-sidebar')).toBeVisible();
+  await expect(page.locator('.ao-sidebar-brand')).toContainText('AniOrbit');
+  await expect(page.locator('.ao-appbar .ao-search')).toBeVisible();
+  await expect(page.locator('.ao-appbar .ao-search')).toHaveCSS('border-radius', '3px');
   await expect(page.locator('.ao-brand')).toContainText('AniOrbit');
   await expect(page.locator('.ao-brand-mark')).toHaveCount(0);
   await expect(page.locator('.ao-brand')).toHaveCSS('align-items', 'center');
@@ -569,7 +569,7 @@ test('AniOrbit boots without a blank screen and loads its catalogue assets', asy
   await expect(page.getByRole('heading', { name: 'Recently Updated' })).toBeVisible();
   await expect(page.locator('#boot-screen')).toHaveCount(0);
   await expect(page.locator('.ao-section').first().locator('.ao-tile').first()).toBeVisible();
-  await expect(page.locator('.ao-section').first().locator('.ao-tile').first()).toHaveCSS('border-radius', '12px');
+  await expect(page.locator('.ao-section').first().locator('.ao-tile').first()).toHaveCSS('border-radius', '0px');
   await expect(page.locator('.ao-section').first().locator('.ao-poster').first()).toHaveCSS('position', 'relative');
   await expect(page.locator('.ao-section').first().locator('.ao-tile-info').first()).toHaveCSS('position', 'relative');
   await expect(page.locator('.ao-section').nth(1).locator('.ao-tile').first()).toBeVisible();
@@ -1774,19 +1774,18 @@ test('streaming catalogue UI keeps compact branding, clear navigation and featur
   }));
   await page.goto(pagePath);
   await expect(page.locator('.ao-topbar')).toBeVisible();
-  await expect(page.locator('.ao-home-intro')).toBeVisible();
-  await expect(page.locator('.ao-home-intro-brand')).toContainText('AniOrbit');
+  await expect(page.locator('.ao-sidebar')).toBeVisible();
+  await expect(page.locator('.ao-sidebar-brand')).toContainText('AniOrbit');
   await expect(page.locator('.ao-hero')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Featured UI Test' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Discover' })).toBeVisible();
-  await page.locator('.ao-nav-more summary').click();
-  await expect(page.locator('.ao-nav-menu a', { hasText: 'Tracking' })).toBeVisible();
-  await expect(page.locator('.ao-section .ao-card-score').first()).toContainText('8.7');
-  const dimensions = await page.locator('.ao-home-intro').evaluate(element => ({
+  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Tracking' })).toBeVisible();
+  await expect(page.locator('.ao-section .ao-card-score').first()).toBeHidden();
+  const dimensions = await page.locator('.ao-main').evaluate(element => ({
     height: element.getBoundingClientRect().height,
     width: element.getBoundingClientRect().width
   }));
-  expect(dimensions.height).toBeLessThan(220);
+  expect(dimensions.height).toBeGreaterThan(300);
   expect(dimensions.width).toBeGreaterThan(500);
 });
 
