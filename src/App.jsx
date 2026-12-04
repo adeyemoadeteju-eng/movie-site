@@ -14,6 +14,7 @@ const SchedulePage=React.lazy(()=>import('./components/SchedulePage.jsx'));
 const TrackingPage=React.lazy(()=>import('./components/TrackingPage.jsx'));
 const StatsDashboard=React.lazy(()=>import('./components/StatsDashboard.jsx'));
 const SharedListsPage=React.lazy(()=>import('./components/SharedListsPage.jsx'));
+const TvShowsPage=React.lazy(()=>import('./components/TvShowsPage.jsx'));
 import NotificationBell from './components/NotificationBell.jsx';
 
 const API=(import.meta.env.VITE_KUHI_API_URL||import.meta.env.VITE_ANIME_API_URL||'https://anime-api-jqpp.onrender.com').replace(/\/+$/,'');
@@ -319,7 +320,7 @@ function readPreferredServers(){try{return JSON.parse(localStorage.getItem(PREFE
 function savePreferredServer(audio,source){try{const current=readPreferredServers();localStorage.setItem(PREFERRED_SERVER_KEY,JSON.stringify({...current,[audio==='dub'?'dub':'sub']:sourceServerId(source)}));}catch{}}
 function isServerReportedUnreliable(source){try{return (JSON.parse(localStorage.getItem(UNRELIABLE_SERVER_KEY)||'[]')).includes(sourceServerId(source))}catch{return false}}
 function reportServerUnreliable(source){try{const current=JSON.parse(localStorage.getItem(UNRELIABLE_SERVER_KEY)||'[]');localStorage.setItem(UNRELIABLE_SERVER_KEY,JSON.stringify([...new Set([...current,sourceServerId(source)])]));}catch{}}
-function Header({onSearch,onSettings}){
+function Header({onSearch,onSettings,showSearch=true}){
  const [q,setQ]=useState('');
  const nav=useNavigate();
  const submit=e=>{e.preventDefault();const term=q.trim();if(!term)return;if(onSearch)onSearch(e,term);else nav('/?q='+encodeURIComponent(term))};
@@ -327,6 +328,7 @@ function Header({onSearch,onSettings}){
   <Link to="/" className="ao-brand" aria-label="AniOrbit home"><span className="ao-wordmark">Ani<span>Orbit</span></span></Link>
   <nav className="ao-nav" aria-label="Main navigation">
    <Link to="/">Discover</Link>
+   <Link to="/tv">TV Shows</Link>
    <Link to="/schedule">Schedule</Link>
    <Link to="/community">Community</Link>
    <Link to="/lists">My Lists</Link>
@@ -336,11 +338,11 @@ function Header({onSearch,onSettings}){
     <Link to="/shared-lists">Shared Lists</Link>
    </div></details>
   </nav>
-  <form className="ao-search" onSubmit={submit}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg><input type="search" value={q} onChange={e=>setQ(e.target.value)} placeholder="Search anime..." aria-label="Search Anime" required/><button aria-label="Search"><span>Search</span><b>↵</b></button></form>
+  {showSearch&&<form className="ao-search" onSubmit={submit}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg><input type="search" value={q} onChange={e=>setQ(e.target.value)} placeholder="Search anime..." aria-label="Search Anime" required/><button aria-label="Search"><span>Search</span><b>↵</b></button></form>}
   <div className="ao-header-actions"><PresenceIndicator/><NotificationBell/><AuthControl/>{onSettings&&<button className="ao-settings-trigger" onClick={onSettings} aria-label="Open settings">Settings</button>}</div>
  </div></header>
 }
-function Footer(){return <footer className="ao-footer"><div className="ao-footer-inner"><Link to="/" className="ao-footer-brand">Ani<span>Orbit</span></Link><p>Discover your next anime.</p><span className="ao-footer-note">ANIORBIT</span></div></footer>}
+function Footer(){return <footer className="ao-footer"><div className="ao-footer-inner"><Link to="/" className="ao-footer-brand">Ani<span>Orbit</span></Link><p>Discover your next anime and TV show.</p><span className="ao-footer-note">ANIORBIT</span></div></footer>}
 function Tile({item,priority=false}){
  const score=Number(item?.meanScore||item?.averageScore||0);
  const meta=[item?.format||'TV',item?.seasonYear,score>0?(score/10).toFixed(1)+'/10':''].filter(Boolean).join(' · ');
@@ -1582,5 +1584,5 @@ function TVRemoteSupport(){
  },[navigate]);
  return null;
 }
-function App(){return <AppErrorBoundary><HashRouter><TVRemoteSupport/><ApiWarmup/><EpisodeAlertScheduler/><ProfileStatsSync/><React.Suspense fallback={<main className="ao-pending ao-page-loading" role="status">Loading page…</main>}><Routes><Route path="/" element={<Home/>}/><Route path="/anime/:id" element={<Details/>}/><Route path="/watch/:id/:episode/:audio/:provider" element={<Watch/>}/><Route path="/user/:username" element={<ProfilePage/>}/><Route path="/community" element={<CommunityHub/>}/><Route path="/schedule" element={<SchedulePage/>}/><Route path="/lists" element={<CustomListsPage/>}/><Route path="/tracking" element={<TrackingPage/>}/><Route path="/stats" element={<StatsDashboard/>}/><Route path="/shared-lists" element={<SharedListsPage/>}/><Route path="/shared-lists/:id" element={<SharedListsPage/>}/><Route path="*" element={<NotFound/>}/></Routes></React.Suspense></HashRouter></AppErrorBoundary>}
+function App(){return <AppErrorBoundary><HashRouter><TVRemoteSupport/><ApiWarmup/><EpisodeAlertScheduler/><ProfileStatsSync/><React.Suspense fallback={<main className="ao-pending ao-page-loading" role="status">Loading page…</main>}><Routes><Route path="/" element={<Home/>}/><Route path="/tv" element={<TvShowsPage Header={Header} Footer={Footer}/>}/><Route path="/tv/:id" element={<TvShowsPage Header={Header} Footer={Footer}/>}/><Route path="/anime/:id" element={<Details/>}/><Route path="/watch/:id/:episode/:audio/:provider" element={<Watch/>}/><Route path="/user/:username" element={<ProfilePage/>}/><Route path="/community" element={<CommunityHub/>}/><Route path="/schedule" element={<SchedulePage/>}/><Route path="/lists" element={<CustomListsPage/>}/><Route path="/tracking" element={<TrackingPage/>}/><Route path="/stats" element={<StatsDashboard/>}/><Route path="/shared-lists" element={<SharedListsPage/>}/><Route path="/shared-lists/:id" element={<SharedListsPage/>}/><Route path="*" element={<NotFound/>}/></Routes></React.Suspense></HashRouter></AppErrorBoundary>}
 export default App;
