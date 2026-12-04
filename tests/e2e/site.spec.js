@@ -117,7 +117,13 @@ test('TMDB TV catalogue search, episode guide and NexStream playback work togeth
   });
 
   await page.route('https://api.codespecters.com/embed/tv/**', route => route.fulfill({
-    status: 200, contentType: 'text/html', body: '<!doctype html><title>TV embed mock</title>'
+    status: 200, contentType: 'text/html', body: '<!doctype html><title>NexStream TV embed mock</title>'
+  }));
+  await page.route('https://bingeapi.st/embed/tv/**', route => route.fulfill({
+    status: 200, contentType: 'text/html', body: '<!doctype html><title>BingeAPI TV embed mock</title>'
+  }));
+  await page.route('https://framextv.fun/embed/**', route => route.fulfill({
+    status: 200, contentType: 'text/html', body: '<!doctype html><title>frameXTV TV embed mock</title>'
   }));
   await page.goto(pagePath + '#/tv');
   await expect(page.getByRole('heading', { name: 'Trending This Week' })).toBeVisible();
@@ -134,6 +140,25 @@ test('TMDB TV catalogue search, episode guide and NexStream playback work togeth
     'src',
     'https://api.codespecters.com/embed/tv/1399/1/2?apikey=TEST_TV_PLAYER_KEY&progress=95'
   );
+
+  await page.getByRole('button', { name: /Player settings/ }).click();
+  await page.getByLabel('Playback provider').selectOption('bingeapi');
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await page.getByRole('button', { name: 'Play episode' }).click();
+  await expect(page.locator('.ao-tv-player')).toHaveAttribute(
+    'src',
+    'https://bingeapi.st/embed/tv/1399/1/2?autoplay=1&progress=95'
+  );
+
+  await page.getByRole('button', { name: /Player settings/ }).click();
+  await page.getByLabel('Playback provider').selectOption('framextv');
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await page.getByRole('button', { name: 'Play episode' }).click();
+  await expect(page.locator('.ao-tv-player')).toHaveAttribute(
+    'src',
+    'https://framextv.fun/embed/1399/1/2?autoplay=1&muted=0&t=95'
+  );
+
   await page.getByRole('button', { name: 'Add to my library' }).click();
   await expect(page.getByRole('button', { name: 'Update my library' })).toBeVisible();
   await expect.poll(async () => page.evaluate(() => JSON.parse(localStorage.getItem('aniorbit-owned-tv-shows-v1') || '[]').length)).toBe(1);
