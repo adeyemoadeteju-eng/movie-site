@@ -1777,7 +1777,7 @@ test('streaming catalogue UI keeps compact branding, clear navigation and featur
   await expect(page.locator('.ao-sidebar')).toBeVisible();
   await expect(page.locator('.ao-sidebar-brand')).toContainText('AniOrbit');
   await expect(page.locator('.ao-hero')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Featured UI Test' })).toBeVisible();
+  await expect(page.locator('.ao-hero h1')).toHaveText('Featured UI Test');
   await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Discover' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Tracking' })).toBeVisible();
   await expect(page.locator('.ao-section .ao-card-score').first()).toBeHidden();
