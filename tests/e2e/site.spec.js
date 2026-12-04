@@ -104,7 +104,7 @@ test('TMDB TV catalogue search, episode guide and NexStream playback work togeth
   });
   await page.route('**/api/tv/**', async route => {
     const url = new URL(route.request().url());
-    const path = url.pathname.replace(/^\\/api\\/tv\\//, '');
+    const path = url.pathname.replace(/^\/api\/tv\//, '');
     let body = {};
     if (path === 'trending/tv/week') body = { results: [{ id: 1399, name: 'Example Test Series', poster_path: null, first_air_date: '2011-04-17', vote_average: 8.5, genre_ids: [18] }] };
     else if (path === 'tv/popular') body = { results: [] };
