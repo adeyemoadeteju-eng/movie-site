@@ -96,6 +96,7 @@ export default function TvShowsPage({Header,Footer}){
  const [progress,setProgress]=useState('0');
  const [formMessage,setFormMessage]=useState('');
  const catalogueRef=useRef(null);
+ const playerRef=useRef(null);
  const lastProgressRef=useRef(0);
  const isDetail=Boolean(id);
  const isPlaying=searchParams.get('play')==='1';
@@ -110,6 +111,11 @@ export default function TvShowsPage({Header,Footer}){
  useEffect(()=>{try{localStorage.setItem(SHOWS_KEY,JSON.stringify(shows));}catch{}},[shows]);
  useEffect(()=>{try{localStorage.setItem(SETTINGS_KEY,JSON.stringify(settings));}catch{}},[settings]);
  useEffect(()=>{window.scrollTo({top:0,behavior:reducedMotion()?'auto':'smooth'});},[id]);
+ useEffect(()=>{
+  if(!isDetail||!isPlaying)return;
+  const timer=window.setTimeout(()=>playerRef.current?.scrollIntoView({behavior:reducedMotion()?'auto':'smooth',block:'center'}),80);
+  return()=>window.clearTimeout(timer);
+ },[isDetail,isPlaying,embedUrl]);
 
  const loadHome=useCallback(async()=>{
   setHomeLoading(true);setHomeError('');
@@ -266,7 +272,7 @@ export default function TvShowsPage({Header,Footer}){
      {seasonLoading&&<p className="ao-tv-inline-note" role="status">Loading episodes…</p>}
      {selectedEpisode&&<p className="ao-tv-selected-episode"><b>Selected:</b> Episode {selectedEpisode.episode_number} · {selectedEpisode.name||'Untitled episode'}{selectedEpisode.runtime?' · '+selectedEpisode.runtime+' min':''}</p>}
      {seasonData?.episodes?.length>0&&<div className="ao-tv-episode-list">{seasonData.episodes.map(episode=><button type="button" key={episode.id} className={'ao-tv-episode-row-v2'+(episodeNumber===episode.episode_number?' is-selected':'')} onClick={()=>chooseEpisode(Number(episode.episode_number))}><span className="ao-tv-episode-art">{episode.still_path?<img src={image(episode.still_path,'w300')} alt="" loading="lazy" decoding="async"/>:<span>▶</span>}</span><span className="ao-tv-episode-copy"><b>{episode.episode_number}. {episode.name||'Episode '+episode.episode_number}</b><small>{episode.air_date||'Air date unknown'}{episode.runtime?' · '+episode.runtime+' min':''}</small><small>{episode.overview||'No episode description available.'}</small></span><span className="ao-tv-episode-arrow">›</span></button>)}</div>}
-     {isPlaying&&embedUrl&&<div className="ao-tv-player-wrap"><div className="ao-tv-player-heading"><div><span className="ao-tv-eyebrow">NOW PLAYING · {providerLabel}</span><h2>{detail.name} · S{seasonNumber} E{episodeNumber}</h2></div><button type="button" className="ao-tv-action-quiet" onClick={()=>setSearchParams({season:String(seasonNumber),episode:String(episodeNumber)})}>Close player</button></div>{playerError&&<p className="ao-tv-inline-note" role="alert">The player could not be loaded. Check the selected provider or switch providers in Player settings.</p>}<iframe key={embedUrl} className="ao-tv-player-v2" src={embedUrl} title={detail.name+' season '+seasonNumber+' episode '+episodeNumber} allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowFullScreen referrerPolicy={settings.provider==='embedwave'?'no-referrer':'strict-origin-when-cross-origin'} onError={()=>setPlayerError(true)}/><p className="ao-tv-inline-note">Playback is provided by {providerLabel}. Provider availability may vary by title.</p></div>}
+     {isPlaying&&embedUrl&&<div ref={playerRef} className="ao-tv-player-wrap"><div className="ao-tv-player-heading"><div><span className="ao-tv-eyebrow">NOW PLAYING · {providerLabel}</span><h2>{detail.name} · S{seasonNumber} E{episodeNumber}</h2></div><button type="button" className="ao-tv-action-quiet" onClick={()=>setSearchParams({season:String(seasonNumber),episode:String(episodeNumber)})}>Close player</button></div>{playerError&&<p className="ao-tv-inline-note" role="alert">The player could not be loaded. Check the selected provider or switch providers in Player settings.</p>}<iframe key={embedUrl} className="ao-tv-player-v2" src={embedUrl} title={detail.name+' season '+seasonNumber+' episode '+episodeNumber} allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowFullScreen referrerPolicy={settings.provider==='embedwave'?'no-referrer':'strict-origin-when-cross-origin'} onError={()=>setPlayerError(true)}/><p className="ao-tv-inline-note">Playback is provided by {providerLabel}. Provider availability may vary by title.</p></div>}
     </section>
    </>}
   </main>{Footer&&<Footer/>}</>;
