@@ -15,7 +15,8 @@ function readSettings(){
  try{
   const saved=JSON.parse(localStorage.getItem(SETTINGS_KEY)||'{}');
   // Make EmbedWave the default TV player; retain a user's explicitly saved BingeAPI choice.
-  return {provider:saved.provider==='bingeapi'?'bingeapi':'embedwave',bingeApiTemplate:typeof saved.bingeApiTemplate==='string'?saved.bingeApiTemplate:''};
+  const provider=['embedwave','framextv','bingeapi'].includes(saved.provider)?saved.provider:'embedwave';
+  return {provider,bingeApiTemplate:typeof saved.bingeApiTemplate==='string'?saved.bingeApiTemplate:''};
  }catch{return {provider:'embedwave',bingeApiTemplate:''};}
 }
 function image(path,size='w342'){return path?IMAGE_ROOT+size+path:'';}
