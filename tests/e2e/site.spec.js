@@ -133,7 +133,7 @@ test('TV Shows stay separate from anime and generate the NexStream season and ep
     'https://api.codespecters.com/embed/tv/1399/2/7?apikey=TEST_TV_KEY_123&progress=95'
   );
   await expect.poll(() => embedRequested).toContain('/embed/tv/1399/2/7?');
-  await expect(page).toHaveURL(/#\\/tv\\/1399\\?/);
+  await expect.poll(() => page.url()).toContain('#/tv/1399?');
 });
 
 test('ani.pm is checked before alternatives and becomes the default source', async ({ page }) => {
