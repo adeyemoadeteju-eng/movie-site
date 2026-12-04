@@ -204,7 +204,7 @@ export default function TvShowsPage({Header,Footer}){
   setSettings(next);setSettingsMessage(next.provider+' settings saved on this device.');setSettingsOpen(false);
  };
  const addToLibrary=show=>{
-  const entry={tmdbId:String(show.id),title:showName(show),poster:image(show.poster_path,'w342'),lastSeason:1,lastEpisode:1,progressSeconds:0,updatedAt:Date.now()};
+  const entry={tmdbId:String(show.id),title:showName(show),poster:image(show.poster_path,'w342'),lastSeason:1,lastEpisode:0,progressSeconds:0,updatedAt:Date.now()};
   setShows(previous=>[entry,...previous.filter(item=>item.tmdbId!==entry.tmdbId)]);
   setFormMessage(entry.title+' was added to your TV library.');
  };
