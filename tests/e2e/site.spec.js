@@ -150,6 +150,12 @@ test('TMDB TV catalogue search, episode guide and EmbedWave/frameXTV/BingeAPI pr
     'src',
     'https://framextv.fun/embed/1399/1/2?autoplay=1&muted=0&t=95'
   );
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Player · frameXTV' })).toBeVisible();
+  await expect(player).toHaveAttribute(
+    'src',
+    'https://framextv.fun/embed/1399/1/2?autoplay=1&muted=0&t=95'
+  );
   await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', {
     origin: 'https://framextv.fun',
     data: { type: 'frameXTV:timeupdate', currentTime: 123 }
