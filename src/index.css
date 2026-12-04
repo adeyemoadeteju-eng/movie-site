@@ -1928,3 +1928,5 @@ a,button{ -webkit-tap-highlight-color:transparent}
 
 .ao-tv-hero-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:9px}
 @media(max-width:760px){.ao-tv-hero-actions{width:100%;justify-content:flex-start}}
+
+@media(max-width:760px){.ao-topbar-inner .ao-nav{gap:13px;overflow-x:auto;white-space:nowrap;scrollbar-width:none}.ao-topbar-inner .ao-nav::-webkit-scrollbar{display:none}}
