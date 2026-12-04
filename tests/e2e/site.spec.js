@@ -101,7 +101,7 @@ test('Surprise Me selects a random anime from the full catalogue, not the homepa
 test('TMDB TV catalogue search, episode guide and EmbedWave/frameXTV/BingeAPI providers work together', async ({ page }) => {
   await page.route('**/api/tv/**', async route => {
     const url = new URL(route.request().url());
-    const path = url.pathname.replace(/^\\/api\\/tv\\//, '');
+    const path = url.pathname.replace(/^\/api\/tv\//, '');
     let body = {};
     if (path === 'trending/tv/week') body = { results: [{ id: 1399, name: 'Example Test Series', poster_path: null, backdrop_path: null, first_air_date: '2011-04-17', vote_average: 8.5, genre_ids: [18], overview: 'A test series.' }] };
     else if (path === 'tv/popular') body = { results: [] };
