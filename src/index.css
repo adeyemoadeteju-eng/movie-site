@@ -2464,3 +2464,27 @@ body{background:#101113}
  .ao-tv-episode-arrow{padding:0 3px}
 }
 @media(prefers-reduced-motion:reduce){.ao-tv-card-poster img,.ao-tv-action-primary,.ao-tv-action-quiet{transition:none!important}}
+
+
+/* Keep TV page content aligned with the sidebar's usable canvas on wide screens. */
+#root:has(.ao-sidebar) main.ao-tv-home-page,#root:has(.ao-sidebar) main.ao-tv-detail-page{
+ width:calc(100% - var(--ao-sidebar-width))!important;
+ margin-left:var(--ao-sidebar-width)!important;
+ margin-right:0!important;
+ padding-left:clamp(20px,3vw,42px);
+ padding-right:clamp(20px,3vw,42px);
+}
+#root:has(.ao-sidebar) .ao-tv-featured,
+#root:has(.ao-sidebar) .ao-tv-tools-row,
+#root:has(.ao-sidebar) .ao-tv-content-section,
+#root:has(.ao-sidebar) .ao-tv-bottom-note,
+#root:has(.ao-sidebar) .ao-tv-detail-banner,
+#root:has(.ao-sidebar) .ao-tv-watch-section{
+ width:100%;max-width:1320px;margin-left:auto;margin-right:auto;
+}
+@media(max-width:760px){
+ #root:has(.ao-sidebar) main.ao-tv-home-page,#root:has(.ao-sidebar) main.ao-tv-detail-page{
+  width:100%!important;margin-left:0!important;margin-right:0!important;
+  padding-left:14px;padding-right:14px;
+ }
+}
