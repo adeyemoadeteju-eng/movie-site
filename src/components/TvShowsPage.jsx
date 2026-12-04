@@ -92,6 +92,7 @@ export default function TvShowsPage({Header,Footer}){
  const [progress,setProgress]=useState('0');
  const [formMessage,setFormMessage]=useState('');
  const catalogueRef=useRef(null);
+ const lastProgressRef=useRef(0);
  const isDetail=Boolean(id);
  const isPlaying=searchParams.get('play')==='1';
  const savedShow=useMemo(()=>shows.find(show=>show.tmdbId===String(id||''))||null,[shows,id]);
@@ -126,9 +127,13 @@ export default function TvShowsPage({Header,Footer}){
    if(!active)return;
    setDetail(data);
    const firstSeason=data.seasons?.find(season=>season.season_number>0)?.season_number||1;
-   const requested=Math.max(1,Number(searchParams.get('season'))||Number(savedShow?.lastSeason)||firstSeason);
-   setSeasonNumber(requested);
-   setEpisodeNumber(Math.max(1,Number(searchParams.get('episode'))||Number(savedShow?.lastEpisode)||1));
+   const requestedSeason=Math.max(1,Number(searchParams.get('season'))||Number(savedShow?.lastSeason)||firstSeason);
+   const requestedEpisode=Math.max(1,Number(searchParams.get('episode'))||Number(savedShow?.lastEpisode)||1);
+   const requestedProgress=Math.max(0,Math.floor(Number(searchParams.get('progress'))||(savedShow?.lastSeason===requestedSeason&&savedShow?.lastEpisode===requestedEpisode?savedShow?.progressSeconds:0)||0));
+   setSeasonNumber(requestedSeason);
+   setEpisodeNumber(requestedEpisode);
+   setProgress(String(requestedProgress));
+   lastProgressRef.current=requestedProgress;
   }).catch(error=>{if(active)setDetailError(error.message||'Could not load this show.');})
    .finally(()=>{if(active)setDetailLoading(false);});
   return()=>{active=false;};
@@ -143,11 +148,38 @@ export default function TvShowsPage({Header,Footer}){
    setSeasonData(data);
    const requested=Math.max(1,Number(searchParams.get('episode'))||(savedShow?.lastSeason===seasonNumber?Number(savedShow.lastEpisode):1));
    const available=(data.episodes||[]).some(episode=>Number(episode.episode_number)===requested);
-   setEpisodeNumber(available?requested:(data.episodes?.[0]?.episode_number||1));
+   const chosenEpisode=available?requested:(data.episodes?.[0]?.episode_number||1);
+   const restoredProgress=Math.max(0,Math.floor(Number(searchParams.get('progress'))||(savedShow?.lastSeason===seasonNumber&&savedShow?.lastEpisode===chosenEpisode?savedShow?.progressSeconds:0)||0));
+   setEpisodeNumber(chosenEpisode);
+   setProgress(String(restoredProgress));
+   lastProgressRef.current=restoredProgress;
   }).catch(error=>{if(active){setSeasonData(null);setDetailError(error.message||'Could not load this season.');}})
    .finally(()=>{if(active)setSeasonLoading(false);});
   return()=>{active=false;};
  },[detail?.id,seasonNumber,isDetail]);
+
+ useEffect(()=>{
+  if(!isDetail||!isPlaying||!detail||settings.provider!=='framextv')return;
+  const onPlayerMessage=event=>{
+   if(event.origin!=='https://framextv.fun')return;
+   let payload=event.data;
+   if(typeof payload==='string'){try{payload=JSON.parse(payload);}catch{payload={type:payload};}}
+   if(!payload||typeof payload!=='object')return;
+   const kind=String(payload.type||payload.event||payload.name||'');
+   if(kind!=='frameXTV:timeupdate'&&kind!=='timeupdate')return;
+   const seconds=Math.max(0,Math.floor(Number(payload.currentTime??payload.current_time??payload.time??payload.seconds??payload.data?.currentTime)||0));
+   if(!Number.isFinite(seconds)||seconds<=0)return;
+   setProgress(String(seconds));
+   if(Math.abs(seconds-lastProgressRef.current)<10)return;
+   lastProgressRef.current=seconds;
+   setShows(previous=>{
+    const saved={tmdbId:String(detail.id),title:detail.name||detail.original_name||'Untitled show',poster:image(detail.poster_path,'w342'),lastSeason:seasonNumber,lastEpisode:episodeNumber,progressSeconds:seconds,updatedAt:Date.now()};
+    return [saved,...previous.filter(show=>show.tmdbId!==saved.tmdbId)];
+   });
+  };
+  window.addEventListener('message',onPlayerMessage);
+  return()=>window.removeEventListener('message',onPlayerMessage);
+ },[isDetail,isPlaying,detail?.id,settings.provider,seasonNumber,episodeNumber]);
 
  useEffect(()=>{
   const term=query.trim();
@@ -172,7 +204,7 @@ export default function TvShowsPage({Header,Footer}){
   setSettings(next);setSettingsMessage(next.provider+' settings saved on this device.');setSettingsOpen(false);
  };
  const addToLibrary=show=>{
-  const entry={tmdbId:String(show.id),title:showName(show),poster:image(show.poster_path,'w342'),lastSeason:1,lastEpisode:1,updatedAt:Date.now()};
+  const entry={tmdbId:String(show.id),title:showName(show),poster:image(show.poster_path,'w342'),lastSeason:1,lastEpisode:1,progressSeconds:0,updatedAt:Date.now()};
   setShows(previous=>[entry,...previous.filter(item=>item.tmdbId!==entry.tmdbId)]);
   setFormMessage(entry.title+' was added to your TV library.');
  };
@@ -182,8 +214,8 @@ export default function TvShowsPage({Header,Footer}){
   const entry={tmdbId:String(detail.id),title:detail.name||detail.original_name||'Untitled show',poster:image(detail.poster_path,'w342'),lastSeason:seasonNumber,lastEpisode:episodeNumber,progressSeconds:Math.max(0,Math.floor(Number(progress)||0)),updatedAt:Date.now()};
   setShows(previous=>[entry,...previous.filter(show=>show.tmdbId!==entry.tmdbId)]);
  };
- const chooseEpisode=number=>{setEpisodeNumber(number);setPlayerError(false);setSearchParams({season:String(seasonNumber),episode:String(number)});};
- const chooseSeason=number=>{setSeasonNumber(Number(number));setPlayerError(false);setSearchParams({season:String(number),episode:'1'});};
+ const chooseEpisode=number=>{setEpisodeNumber(number);setProgress('0');lastProgressRef.current=0;setPlayerError(false);setSearchParams({season:String(seasonNumber),episode:String(number)});};
+ const chooseSeason=number=>{setSeasonNumber(Number(number));setProgress('0');lastProgressRef.current=0;setPlayerError(false);setSearchParams({season:String(number),episode:'1'});};
  const playEpisode=()=>{
   if(!detail||!providerReady||!embedUrl)return;
   saveEpisodePosition();setPlayerError(false);
@@ -247,7 +279,7 @@ export default function TvShowsPage({Header,Footer}){
   {settingsPanel}
   {homeError&&<div className="ao-tv-error-v2" role="alert"><span>{homeError}</span><button type="button" onClick={loadHome} disabled={homeLoading}>{homeLoading?'Loading…':'Retry'}</button></div>}
   {showingSearch?<section className="ao-tv-content-section" ref={catalogueRef}><div className="ao-tv-section-heading"><div><span className="ao-tv-eyebrow">SEARCH</span><h2>{searchLoading?'Searching…':'Results for “'+query.trim()+'”'}</h2></div><span>{searchResults.length} found</span></div>{searchLoading?<p className="ao-tv-inline-note">Searching the TV catalogue…</p>:searchResults.length?<TvRail items={searchResults} label="TV search results" renderItem={(show,index)=><TvCard key={show.id||index} show={show} genres={genres}/>} />:<div className="ao-tv-state"><h3>No shows found</h3><p>Try a different title.</p></div>}</section>:showingGenre?<section className="ao-tv-content-section" ref={catalogueRef}><div className="ao-tv-section-heading"><div><span className="ao-tv-eyebrow">GENRE</span><h2>{genres.find(genre=>String(genre.id)===String(selectedGenre))?.name||'TV Shows'}</h2></div><button type="button" className="ao-tv-action-link" onClick={()=>setSelectedGenre('')}>Clear genre ×</button></div>{genreLoading?<p className="ao-tv-inline-note">Loading shows…</p>:genreResults.length?<TvRail items={genreResults} label="Filtered TV shows" renderItem={(show,index)=><TvCard key={show.id||index} show={show} genres={genres}/>} />:<div className="ao-tv-state"><h3>No shows in this list</h3><p>Try another genre.</p></div>}</section>:<>
-   {continueShows.length>0&&<section className="ao-tv-content-section"><div className="ao-tv-section-heading"><div><span className="ao-tv-eyebrow">PICK UP WHERE YOU LEFT OFF</span><h2>Continue Watching</h2></div><span>{continueShows.length} saved</span></div>{continueShows.length?<TvRail items={continueShows} label="Continue watching" renderItem={(show,index)=><TvCard key={show.tmdbId||index} show={show} to={'/tv/'+show.tmdbId+'?season='+(show.lastSeason||1)+'&episode='+(show.lastEpisode||1)} subtitle={'Continue · S'+(show.lastSeason||1)+' E'+(show.lastEpisode||1)}/>} />:<p className="ao-tv-inline-note">Choose a show and play an episode to have it appear here.</p>}</section>}
+   {continueShows.length>0&&<section className="ao-tv-content-section"><div className="ao-tv-section-heading"><div><span className="ao-tv-eyebrow">PICK UP WHERE YOU LEFT OFF</span><h2>Continue Watching</h2></div><span>{continueShows.length} saved</span></div>{continueShows.length?<TvRail items={continueShows} label="Continue watching" renderItem={(show,index)=><TvCard key={show.tmdbId||index} show={show} to={'/tv/'+show.tmdbId+'?season='+(show.lastSeason||1)+'&episode='+(show.lastEpisode||1)+'&progress='+(show.progressSeconds||0)} subtitle={'Continue · S'+(show.lastSeason||1)+' E'+(show.lastEpisode||1)}/>} />:<p className="ao-tv-inline-note">Choose a show and play an episode to have it appear here.</p>}</section>}
    <section className="ao-tv-content-section ao-tv-genre-section"><div className="ao-tv-section-heading"><div><span className="ao-tv-eyebrow">FIND YOUR NEXT SERIES</span><h2>Browse by genre</h2></div></div><div className="ao-tv-genre-list">{genres.map(genre=><button type="button" key={genre.id} onClick={()=>{setQuery('');setSelectedGenre(String(genre.id));scrollToCatalogue();}}>{genre.name}</button>)}</div></section>
    <section className="ao-tv-content-section" id="tv-catalogue" ref={catalogueRef}><div className="ao-tv-section-heading"><div><span className="ao-tv-eyebrow">WHAT'S HOT</span><h2>Trending This Week</h2></div><span>{trending.length} titles</span></div>{homeLoading?<p className="ao-tv-inline-note">Loading TV shows…</p>:trending.length?<TvRail items={trending} label="Trending this week" renderItem={(show,index)=><TvCard key={show.id||index} show={show} genres={genres}/>} />:<div className="ao-tv-state"><p>Trending titles are not available right now.</p></div>}</section>
    <section className="ao-tv-content-section"><div className="ao-tv-section-heading"><div><span className="ao-tv-eyebrow">FAN FAVOURITES</span><h2>Popular TV Shows</h2></div><span>{popular.length} titles</span></div>{homeLoading?<p className="ao-tv-inline-note">Loading popular shows…</p>:popular.length?<TvRail items={popular} label="Popular TV shows" renderItem={(show,index)=><TvCard key={show.id||index} show={show} genres={genres}/>} />:<div className="ao-tv-state"><p>Popular shows are not available right now.</p></div>}</section>
