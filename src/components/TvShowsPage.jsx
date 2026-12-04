@@ -14,8 +14,9 @@ function readShows(){
 function readSettings(){
  try{
   const saved=JSON.parse(localStorage.getItem(SETTINGS_KEY)||'{}');
-  return {provider:saved.provider==='bingeapi'?'bingeapi':'framextv',bingeApiTemplate:typeof saved.bingeApiTemplate==='string'?saved.bingeApiTemplate:''};
- }catch{return {provider:'framextv',bingeApiTemplate:''};}
+  // Make EmbedWave the default TV player; retain a user's explicitly saved BingeAPI choice.
+  return {provider:saved.provider==='bingeapi'?'bingeapi':'embedwave',bingeApiTemplate:typeof saved.bingeApiTemplate==='string'?saved.bingeApiTemplate:''};
+ }catch{return {provider:'embedwave',bingeApiTemplate:''};}
 }
 function image(path,size='w342'){return path?IMAGE_ROOT+size+path:'';}
 function year(date){return date?String(date).slice(0,4):'—';}
@@ -42,6 +43,9 @@ function buildPlayerUrl(settings,detail,season,episode,seconds){
   const params=new URLSearchParams({autoplay:'1',muted:'0'});
   if(seconds>0)params.set('t',String(seconds));
   return 'https://framextv.fun/embed/'+encodeURIComponent(detail.id)+'/'+encodeURIComponent(season)+'/'+encodeURIComponent(episode)+'?'+params.toString();
+ }
+ if(settings.provider==='embedwave'){
+  return 'https://embedwave.cc/embed/tv/'+encodeURIComponent(detail.id)+'/'+encodeURIComponent(season)+'/'+encodeURIComponent(episode);
  }
  const template=String(settings.bingeApiTemplate||'').trim();
  if(!validBingeTemplate(template))return '';
@@ -98,8 +102,8 @@ export default function TvShowsPage({Header,Footer}){
  const savedShow=useMemo(()=>shows.find(show=>show.tmdbId===String(id||''))||null,[shows,id]);
  const featuredPool=trending.length?trending:popular;
  const featured=featuredPool.length?featuredPool[featuredIndex%featuredPool.length]:null;
- const providerReady=settings.provider==='framextv'||validBingeTemplate(settings.bingeApiTemplate);
- const providerLabel=settings.provider==='bingeapi'?'BingeAPI':'frameXTV';
+ const providerReady=settings.provider==='framextv'||settings.provider==='embedwave'||validBingeTemplate(settings.bingeApiTemplate);
+ const providerLabel=settings.provider==='bingeapi'?'BingeAPI':settings.provider==='embedwave'?'EmbedWave':'frameXTV';
  const currentProgress=Math.max(0,Math.floor(Number(searchParams.get('progress'))||0));
  const embedUrl=useMemo(()=>buildPlayerUrl(settings,detail,seasonNumber,episodeNumber,currentProgress),[settings,detail,seasonNumber,episodeNumber,currentProgress]);
 
@@ -199,7 +203,7 @@ export default function TvShowsPage({Header,Footer}){
  const scrollToCatalogue=()=>{if(catalogueRef.current)catalogueRef.current.scrollIntoView({behavior:reducedMotion()?'auto':'smooth',block:'start'});};
  const openSettings=()=>{setSettingsDraft(settings);setSettingsMessage('');setSettingsOpen(value=>!value);};
  const saveSettings=()=>{
-  const next={provider:settingsDraft.provider==='bingeapi'?'bingeapi':'framextv',bingeApiTemplate:String(settingsDraft.bingeApiTemplate||'').trim()};
+  const next={provider:['embedwave','bingeapi','framextv'].includes(settingsDraft.provider)?settingsDraft.provider:'embedwave',bingeApiTemplate:String(settingsDraft.bingeApiTemplate||'').trim()};
   if(next.provider==='bingeapi'&&!validBingeTemplate(next.bingeApiTemplate)){setSettingsMessage('Enter a valid HTTPS BingeAPI episode URL template with {tmdbId}, {season}, and {episode} placeholders.');return;}
   setSettings(next);setSettingsMessage(next.provider+' settings saved on this device.');setSettingsOpen(false);
  };
@@ -231,7 +235,8 @@ export default function TvShowsPage({Header,Footer}){
 
  const settingsPanel=settingsOpen&&<section className="ao-tv-settings-v2" aria-label="TV player settings">
   <div className="ao-tv-settings-intro"><b>Playback settings</b><p>Choose the player used for TV episodes. Your choice is saved on this device and does not change Anime playback.</p></div>
-  <label>Provider<select aria-label="TV playback provider" value={settingsDraft.provider} onChange={event=>setSettingsDraft(value=>({...value,provider:event.target.value}))}><option value="framextv">frameXTV</option><option value="bingeapi">BingeAPI</option></select></label>
+  <label>Provider<select aria-label="TV playback provider" value={settingsDraft.provider} onChange={event=>setSettingsDraft(value=>({...value,provider:event.target.value}))}><option value="embedwave">EmbedWave · Recommended</option><option value="framextv">frameXTV</option><option value="bingeapi">BingeAPI</option></select></label>
+  {settingsDraft.provider==='embedwave'&&<p className="ao-tv-inline-note">EmbedWave uses TMDB episode URLs. Playback resumes from the selected episode, but its documented embed URL does not include a timestamp parameter.</p>}
   {settingsDraft.provider==='bingeapi'&&<label className="ao-tv-template-field">BingeAPI episode URL template<input type="url" autoComplete="url" spellCheck="false" placeholder="https://your-api.example/embed/{tmdbId}/{season}/{episode}" value={settingsDraft.bingeApiTemplate} onChange={event=>setSettingsDraft(value=>({...value,bingeApiTemplate:event.target.value}))}/><small>Use {'{tmdbId}'} for the show ID, {'{season}'} for the season, {'{episode}'} for the episode, and optionally {'{progress}'} for the start time. HTTPS is required.</small></label>}
   <div className="ao-tv-settings-actions"><button type="button" className="ao-tv-action-primary" onClick={saveSettings}>Save settings</button><button type="button" className="ao-tv-action-quiet" onClick={()=>setSettingsOpen(false)}>Cancel</button></div>
   {settingsMessage&&<p className="ao-tv-form-message" role="status">{settingsMessage}</p>}
@@ -253,14 +258,15 @@ export default function TvShowsPage({Header,Footer}){
      <div className="ao-tv-episode-toolbar">
       <label>Season<select value={seasonNumber} onChange={event=>chooseSeason(event.target.value)}>{(detail.seasons||[]).map(season=><option key={season.id} value={season.season_number}>{season.name}</option>)}</select></label>
       <label>Episode<select value={episodeNumber} onChange={event=>chooseEpisode(Number(event.target.value))} disabled={seasonLoading||!seasonData?.episodes?.length}>{(seasonData?.episodes||[]).map(episode=><option key={episode.id} value={episode.episode_number}>Episode {episode.episode_number} · {episode.name}</option>)}</select></label>
-      <label>Start at (seconds)<input type="number" min="0" step="1" inputMode="numeric" value={progress} onChange={event=>setProgress(event.target.value)}/></label>
+      <label>Start at (seconds)<input type="number" min="0" step="1" inputMode="numeric" value={progress} onChange={event=>setProgress(event.target.value)} disabled={settings.provider==='embedwave'}/></label>
       <div className="ao-tv-episode-actions"><button type="button" className="ao-tv-action-quiet" onClick={()=>stepEpisode(-1)} disabled={!seasonData?.episodes?.length||episodeNumber<=1}>Previous</button><button type="button" className="ao-tv-action-quiet" onClick={()=>stepEpisode(1)} disabled={!seasonData?.episodes?.length||episodeNumber>=(seasonData?.episodes?.length||0)}>Next</button><button type="button" className="ao-tv-action-primary" onClick={playEpisode} disabled={!canPlay||seasonLoading||!seasonData?.episodes?.length}>Play episode</button></div>
      </div>
      {settings.provider==='bingeapi'&&!providerReady&&<p className="ao-tv-inline-note">Add your BingeAPI episode URL template in Player settings to enable playback.</p>}
+     {settings.provider==='embedwave'&&<p className="ao-tv-inline-note">EmbedWave selected · TMDB TV episode link format</p>}
      {seasonLoading&&<p className="ao-tv-inline-note" role="status">Loading episodes…</p>}
      {selectedEpisode&&<p className="ao-tv-selected-episode"><b>Selected:</b> Episode {selectedEpisode.episode_number} · {selectedEpisode.name||'Untitled episode'}{selectedEpisode.runtime?' · '+selectedEpisode.runtime+' min':''}</p>}
      {seasonData?.episodes?.length>0&&<div className="ao-tv-episode-list">{seasonData.episodes.map(episode=><button type="button" key={episode.id} className={'ao-tv-episode-row-v2'+(episodeNumber===episode.episode_number?' is-selected':'')} onClick={()=>chooseEpisode(Number(episode.episode_number))}><span className="ao-tv-episode-art">{episode.still_path?<img src={image(episode.still_path,'w300')} alt="" loading="lazy" decoding="async"/>:<span>▶</span>}</span><span className="ao-tv-episode-copy"><b>{episode.episode_number}. {episode.name||'Episode '+episode.episode_number}</b><small>{episode.air_date||'Air date unknown'}{episode.runtime?' · '+episode.runtime+' min':''}</small><small>{episode.overview||'No episode description available.'}</small></span><span className="ao-tv-episode-arrow">›</span></button>)}</div>}
-     {isPlaying&&embedUrl&&<div className="ao-tv-player-wrap"><div className="ao-tv-player-heading"><div><span className="ao-tv-eyebrow">NOW PLAYING · {providerLabel}</span><h2>{detail.name} · S{seasonNumber} E{episodeNumber}</h2></div><button type="button" className="ao-tv-action-quiet" onClick={()=>setSearchParams({season:String(seasonNumber),episode:String(episodeNumber)})}>Close player</button></div>{playerError&&<p className="ao-tv-inline-note" role="alert">The player could not be loaded. Check the selected provider or switch providers in Player settings.</p>}<iframe key={embedUrl} className="ao-tv-player-v2" src={embedUrl} title={detail.name+' season '+seasonNumber+' episode '+episodeNumber} allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" onError={()=>setPlayerError(true)}/><p className="ao-tv-inline-note">Playback is provided by {providerLabel}. Provider availability may vary by title.</p></div>}
+     {isPlaying&&embedUrl&&<div className="ao-tv-player-wrap"><div className="ao-tv-player-heading"><div><span className="ao-tv-eyebrow">NOW PLAYING · {providerLabel}</span><h2>{detail.name} · S{seasonNumber} E{episodeNumber}</h2></div><button type="button" className="ao-tv-action-quiet" onClick={()=>setSearchParams({season:String(seasonNumber),episode:String(episodeNumber)})}>Close player</button></div>{playerError&&<p className="ao-tv-inline-note" role="alert">The player could not be loaded. Check the selected provider or switch providers in Player settings.</p>}<iframe key={embedUrl} className="ao-tv-player-v2" src={embedUrl} title={detail.name+' season '+seasonNumber+' episode '+episodeNumber} allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowFullScreen referrerPolicy={settings.provider==='embedwave'?'no-referrer':'strict-origin-when-cross-origin'} onError={()=>setPlayerError(true)}/><p className="ao-tv-inline-note">Playback is provided by {providerLabel}. Provider availability may vary by title.</p></div>}
     </section>
    </>}
   </main>{Footer&&<Footer/>}</>;
