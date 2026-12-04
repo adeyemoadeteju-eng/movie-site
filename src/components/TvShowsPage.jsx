@@ -8,7 +8,7 @@ const IMAGE_ROOT='https://image.tmdb.org/t/p/';
 function readShows(){
  try{
   const saved=JSON.parse(localStorage.getItem(SHOWS_KEY)||'[]');
-  return Array.isArray(saved)?saved.filter(show=>show&&/^\\d+$/.test(String(show.tmdbId||''))).map(show=>({...show,tmdbId:String(show.tmdbId)})):[];
+  return Array.isArray(saved)?saved.filter(show=>show&&Number.isSafeInteger(Number(show.tmdbId))&&Number(show.tmdbId)>0).map(show=>({...show,tmdbId:String(show.tmdbId)})):[];
  }catch{return [];}
 }
 function readSettings(){
