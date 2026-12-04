@@ -98,42 +98,45 @@ test('Surprise Me selects a random anime from the full catalogue, not the homepa
   expect(requestedPages).toContain(21);
 });
 
-test('TV Shows stay separate from anime and generate the NexStream season and episode embed URL', async ({ page }) => {
+test('TMDB TV catalogue search, episode guide and NexStream playback work together', async ({ page }) => {
   await page.addInitScript(() => {
-    localStorage.setItem('aniorbit-tv-settings-v1', JSON.stringify({ apiKey: 'TEST_TV_KEY_123' }));
+    localStorage.setItem('aniorbit-tv-settings-v1', JSON.stringify({ apiKey: 'TEST_TV_PLAYER_KEY' }));
   });
-  let embedRequested = '';
-  await page.route('https://api.codespecters.com/embed/tv/**', async route => {
-    embedRequested = route.request().url();
-    await route.fulfill({
-      status: 200,
-      contentType: 'text/html',
-      body: '<!doctype html><title>TV embed mock</title>'
-    });
+  await page.route('**/api/tv/**', async route => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace(/^\\/api\\/tv\\//, '');
+    let body = {};
+    if (path === 'trending/tv/week') body = { results: [{ id: 1399, name: 'Example Test Series', poster_path: null, first_air_date: '2011-04-17', vote_average: 8.5, genre_ids: [18] }] };
+    else if (path === 'tv/popular') body = { results: [] };
+    else if (path === 'genre/tv/list') body = { genres: [{ id: 18, name: 'Drama' }] };
+    else if (path === 'search/tv') body = { results: [{ id: 1399, name: 'Example Test Series', poster_path: null, first_air_date: '2011-04-17', vote_average: 8.5, genre_ids: [18] }] };
+    else if (path === 'tv/1399') body = { id: 1399, name: 'Example Test Series', poster_path: null, backdrop_path: null, first_air_date: '2011-04-17', vote_average: 8.5, number_of_seasons: 1, number_of_episodes: 2, status: 'Ended', overview: 'A test series.', seasons: [{ id: 10, season_number: 1, name: 'Season 1' }] };
+    else if (path === 'tv/1399/season/1') body = { id: 10, episodes: [{ id: 101, episode_number: 1, name: 'Pilot', air_date: '2011-04-17', overview: 'First episode.' }, { id: 102, episode_number: 2, name: 'Second Episode', air_date: '2011-04-24', overview: 'Second episode.' }] };
+    else return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'Not found' }) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
 
+  await page.route('https://api.codespecters.com/embed/tv/**', route => route.fulfill({
+    status: 200, contentType: 'text/html', body: '<!doctype html><title>TV embed mock</title>'
+  }));
   await page.goto(pagePath + '#/tv');
-  await expect(page.getByRole('heading', { name: 'TV Shows' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Discover' })).toBeVisible();
-  await page.getByLabel('Show title').fill('Example Test Series');
-  await page.getByLabel('TMDB ID').fill('1399');
-  await page.getByRole('button', { name: 'Add show' }).click();
-  await expect(page.locator('.ao-tv-form-message')).toContainText('Example Test Series was added');
-  await page.getByRole('link', { name: /Example Test Series/ }).click();
-
+  await expect(page.getByRole('heading', { name: 'Trending This Week' })).toBeVisible();
+  await page.getByLabel('Search TV shows').fill('Example Test');
+  await page.getByRole('link', { name: /Example Test Series/ }).first().click();
   await expect(page.getByRole('heading', { name: 'Example Test Series' })).toBeVisible();
-  await page.getByLabel('Season').fill('2');
-  await page.getByLabel('Episode').fill('7');
+  await expect(page.getByText('A test series.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Add to my library/ })).toBeVisible();
+  await page.getByLabel('Episode').selectOption('2');
   await page.getByLabel('Start at (seconds)').fill('95');
   await page.getByRole('button', { name: 'Play episode' }).click();
 
-  const frame = page.locator('.ao-tv-player');
-  await expect(frame).toHaveAttribute(
+  await expect(page.locator('.ao-tv-player')).toHaveAttribute(
     'src',
-    'https://api.codespecters.com/embed/tv/1399/2/7?apikey=TEST_TV_KEY_123&progress=95'
+    'https://api.codespecters.com/embed/tv/1399/1/2?apikey=TEST_TV_PLAYER_KEY&progress=95'
   );
-  await expect.poll(() => embedRequested).toContain('/embed/tv/1399/2/7?');
-  await expect.poll(() => page.url()).toContain('#/tv/1399?');
+  await page.getByRole('button', { name: 'Add to my library' }).click();
+  await expect(page.getByRole('button', { name: 'Update my library' })).toBeVisible();
+  await expect.poll(async () => page.evaluate(() => JSON.parse(localStorage.getItem('aniorbit-owned-tv-shows-v1') || '[]').length)).toBe(1);
 });
 
 test('ani.pm is checked before alternatives and becomes the default source', async ({ page }) => {

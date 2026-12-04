@@ -1930,3 +1930,46 @@ a,button{ -webkit-tap-highlight-color:transparent}
 @media(max-width:760px){.ao-tv-hero-actions{width:100%;justify-content:flex-start}}
 
 @media(max-width:760px){.ao-topbar-inner .ao-nav{gap:13px;overflow-x:auto;white-space:nowrap;scrollbar-width:none}.ao-topbar-inner .ao-nav::-webkit-scrollbar{display:none}}
+
+/* TMDB-powered TV discovery and episode guide */
+.ao-tv-searchbar{display:flex;align-items:center;gap:12px;height:52px;padding:0 16px;margin:0 0 24px;border:1px solid rgba(226,229,245,.13);border-radius:9px;background:#121620;color:#c9c3ff}
+.ao-tv-searchbar>span{font-size:24px}.ao-tv-searchbar input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:#f5f5fa;font:500 13px 'DM Sans',sans-serif}.ao-tv-searchbar button{border:0;background:transparent;color:#bcb6f0;font-size:11px;cursor:pointer}
+.ao-tv-catalog-section{margin:0 0 28px;padding:20px 22px;border:1px solid var(--line);border-radius:13px;background:linear-gradient(145deg,rgba(25,29,41,.96),rgba(18,21,29,.96))}
+.ao-tv-catalog-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px}
+.ao-tv-catalog-card{min-width:0;overflow:hidden;border:1px solid rgba(226,229,245,.08);border-radius:9px;background:#121620;transition:transform .18s,border-color .18s}
+.ao-tv-catalog-card:hover{transform:translateY(-3px);border-color:rgba(177,169,239,.5)}
+.ao-tv-catalog-link{display:block;color:inherit;text-decoration:none}
+.ao-tv-catalog-poster{position:relative;aspect-ratio:2/3;overflow:hidden;background:linear-gradient(145deg,#393653,#1b2030)}
+.ao-tv-catalog-poster img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .25s}
+.ao-tv-catalog-card:hover .ao-tv-catalog-poster img{transform:scale(1.035)}
+.ao-tv-catalog-poster>span:first-child:not(.ao-tv-score){display:grid;height:100%;place-items:center;color:#c9c3ff;font:800 28px Manrope,sans-serif}
+.ao-tv-score{position:absolute;right:7px;bottom:7px;padding:4px 6px;border:1px solid rgba(255,255,255,.12);border-radius:5px;background:rgba(9,11,17,.86);color:#f5d98b;font-size:9px;font-weight:800}
+.ao-tv-catalog-copy{display:flex;min-height:60px;flex-direction:column;gap:5px;padding:10px}
+.ao-tv-catalog-copy b{display:-webkit-box;overflow:hidden;color:#f0f0f6;font-size:11px;line-height:1.35;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ao-tv-catalog-copy small{overflow:hidden;color:#9097a8;font-size:9px;text-overflow:ellipsis;white-space:nowrap}
+.ao-tv-loading{display:grid;min-height:180px;place-items:center;color:#a7aabd;font-size:12px}
+.ao-tv-error{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;padding:13px 15px;border:1px solid rgba(235,150,120,.3);border-radius:8px;background:rgba(160,83,60,.1);color:#e7b6a8;font-size:12px}
+.ao-tv-error button{border:1px solid rgba(235,150,120,.3);border-radius:6px;background:transparent;color:inherit;padding:6px 10px;cursor:pointer}
+.ao-tv-detail-hero{display:grid;grid-template-columns:190px minmax(0,1fr);gap:28px;align-items:center;min-height:340px;margin:0 0 22px;padding:28px;border:1px solid var(--line);border-radius:14px;background-color:#151925;background-size:cover;background-position:center 30%}
+.ao-tv-detail-poster{overflow:hidden;aspect-ratio:2/3;border-radius:9px;background:#28263b;box-shadow:0 12px 35px rgba(0,0,0,.35)}
+.ao-tv-detail-poster img{display:block;width:100%;height:100%;object-fit:cover}
+.ao-tv-detail-info{max-width:760px}.ao-tv-detail-info h1{margin:8px 0 12px;color:#f7f7fb;font:800 clamp(28px,4vw,43px)/1.08 Manrope,sans-serif;letter-spacing:-1.3px}
+.ao-tv-detail-info>i{display:block;margin-bottom:10px;color:#c1bddc;font-size:12px}
+.ao-tv-detail-meta{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 13px}
+.ao-tv-detail-meta span{padding:5px 8px;border:1px solid rgba(226,229,245,.15);border-radius:5px;background:rgba(8,10,15,.42);color:#d8d9e5;font-size:9px}
+.ao-tv-detail-meta span:first-child{color:#f5d98b}
+.ao-tv-detail-info>p{max-width:680px;margin:0;color:#c1c4d0;font-size:12px;line-height:1.75}
+.ao-tv-detail-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:19px}
+.ao-tv-episode-controls select{width:100%;height:41px;padding:0 10px;border:1px solid rgba(226,229,245,.12);border-radius:7px;outline:none;background:#10131b;color:#f1f1f6;font:500 12px 'DM Sans',sans-serif}
+.ao-tv-episode-list{display:flex;flex-direction:column;gap:8px;margin-top:18px}
+.ao-tv-episode-row{display:flex;align-items:center;gap:13px;width:100%;min-height:88px;padding:9px;border:1px solid rgba(226,229,245,.09);border-radius:8px;background:#141822;text-align:left;cursor:pointer;transition:border-color .18s,background .18s}
+.ao-tv-episode-row:hover,.ao-tv-episode-row.active{border-color:rgba(177,169,239,.5);background:#1a1d2a}
+.ao-tv-episode-thumb{display:grid;flex:0 0 116px;aspect-ratio:16/9;place-items:center;overflow:hidden;border-radius:5px;background:linear-gradient(145deg,#393653,#1b2030);color:#d4ceff}
+.ao-tv-episode-thumb img{width:100%;height:100%;object-fit:cover}
+.ao-tv-episode-copy{display:flex;min-width:0;flex:1;flex-direction:column;gap:5px}
+.ao-tv-episode-copy b{color:#f0f0f6;font-size:11px}
+.ao-tv-episode-copy small{display:-webkit-box;overflow:hidden;color:#9299ab;font-size:9px;line-height:1.4;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ao-tv-episode-arrow{padding:0 8px;color:#bcb6f0;font-size:23px}
+@media(max-width:1050px){.ao-tv-catalog-grid{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(max-width:760px){.ao-tv-catalog-section{padding:15px 12px}.ao-tv-catalog-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.ao-tv-catalog-copy{padding:8px;min-height:55px}.ao-tv-catalog-copy b{font-size:10px}.ao-tv-detail-hero{grid-template-columns:112px minmax(0,1fr);gap:15px;min-height:0;padding:16px}.ao-tv-detail-info h1{font-size:24px}.ao-tv-detail-info>p{font-size:10px;line-height:1.55}.ao-tv-detail-meta{gap:5px}.ao-tv-detail-meta span{font-size:8px;padding:4px 5px}.ao-tv-detail-actions{margin-top:12px}.ao-tv-detail-actions a,.ao-tv-detail-actions button{min-height:34px;padding:0 10px;font-size:10px}.ao-tv-episode-thumb{flex-basis:90px}.ao-tv-episode-row{gap:9px;min-height:72px;padding:7px}.ao-tv-episode-copy b{font-size:10px}.ao-tv-episode-copy small{font-size:8px}}
+@media(max-width:420px){.ao-tv-catalog-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ao-tv-detail-hero{grid-template-columns:88px minmax(0,1fr);gap:11px;padding:12px}.ao-tv-detail-info h1{font-size:20px}.ao-tv-detail-info>p{font-size:9px}.ao-tv-episode-thumb{flex-basis:76px}}
