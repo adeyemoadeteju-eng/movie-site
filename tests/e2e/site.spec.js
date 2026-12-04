@@ -118,7 +118,7 @@ test('TV Shows stay separate from anime and generate the NexStream season and ep
   await page.getByLabel('Show title').fill('Example Test Series');
   await page.getByLabel('TMDB ID').fill('1399');
   await page.getByRole('button', { name: 'Add show' }).click();
-  await expect(page.getByRole('status')).toContainText('Example Test Series was added');
+  await expect(page.locator('.ao-tv-form-message')).toContainText('Example Test Series was added');
   await page.getByRole('link', { name: /Example Test Series/ }).click();
 
   await expect(page.getByRole('heading', { name: 'Example Test Series' })).toBeVisible();
