@@ -1,9 +1,8 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {HashRouter,Link,Route,Routes,useNavigate,useParams,useSearchParams} from 'react-router-dom';
-import AuthControl from './components/AuthControl.jsx';
-import PresenceIndicator from './components/PresenceIndicator.jsx';
 import ProfileStatsSync from './components/ProfileStatsSync.jsx';
 import CustomListActions from './components/CustomListActions.jsx';
+import NavigationShell from './components/NavigationShell.jsx';
 
 const CommunitySection=React.lazy(()=>import('./components/CommunitySection.jsx'));
 const AnimeReviews=React.lazy(()=>import('./components/AnimeReviews.jsx'));
@@ -15,7 +14,6 @@ const TrackingPage=React.lazy(()=>import('./components/TrackingPage.jsx'));
 const StatsDashboard=React.lazy(()=>import('./components/StatsDashboard.jsx'));
 const SharedListsPage=React.lazy(()=>import('./components/SharedListsPage.jsx'));
 const TvShowsPage=React.lazy(()=>import('./components/TvShowsPage.jsx'));
-import NotificationBell from './components/NotificationBell.jsx';
 
 const API=(import.meta.env.VITE_KUHI_API_URL||import.meta.env.VITE_ANIME_API_URL||'https://anime-api-jqpp.onrender.com').replace(/\/+$/,'');
 function isTVBrowser(){
@@ -320,28 +318,7 @@ function readPreferredServers(){try{return JSON.parse(localStorage.getItem(PREFE
 function savePreferredServer(audio,source){try{const current=readPreferredServers();localStorage.setItem(PREFERRED_SERVER_KEY,JSON.stringify({...current,[audio==='dub'?'dub':'sub']:sourceServerId(source)}));}catch{}}
 function isServerReportedUnreliable(source){try{return (JSON.parse(localStorage.getItem(UNRELIABLE_SERVER_KEY)||'[]')).includes(sourceServerId(source))}catch{return false}}
 function reportServerUnreliable(source){try{const current=JSON.parse(localStorage.getItem(UNRELIABLE_SERVER_KEY)||'[]');localStorage.setItem(UNRELIABLE_SERVER_KEY,JSON.stringify([...new Set([...current,sourceServerId(source)])]));}catch{}}
-function Header({onSearch,onSettings,showSearch=true}){
- const [q,setQ]=useState('');
- const nav=useNavigate();
- const submit=e=>{e.preventDefault();const term=q.trim();if(!term)return;if(onSearch)onSearch(e,term);else nav('/?q='+encodeURIComponent(term))};
- return <header className="ao-topbar"><div className="ao-topbar-inner">
-  <Link to="/" className="ao-brand" aria-label="AniOrbit home"><span className="ao-wordmark">Ani<span>Orbit</span></span></Link>
-  <nav className="ao-nav" aria-label="Main navigation">
-   <Link to="/">Discover</Link>
-   <Link to="/tv">TV Shows</Link>
-   <Link to="/schedule">Schedule</Link>
-   <Link to="/community">Community</Link>
-   <Link to="/lists">My Lists</Link>
-   <details className="ao-nav-more"><summary>More</summary><div className="ao-nav-menu">
-    <Link to="/tracking">Tracking</Link>
-    <Link to="/stats">Stats</Link>
-    <Link to="/shared-lists">Shared Lists</Link>
-   </div></details>
-  </nav>
-  {showSearch&&<form className="ao-search" onSubmit={submit}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg><input type="search" value={q} onChange={e=>setQ(e.target.value)} placeholder="Search anime..." aria-label="Search Anime" required/><button aria-label="Search"><span>Search</span><b>↵</b></button></form>}
-  <div className="ao-header-actions"><PresenceIndicator/><NotificationBell/><AuthControl/>{onSettings&&<button className="ao-settings-trigger" onClick={onSettings} aria-label="Open settings">Settings</button>}</div>
- </div></header>
-}
+function Header(props){return <NavigationShell {...props}/>}
 function Footer(){return <footer className="ao-footer"><div className="ao-footer-inner"><Link to="/" className="ao-footer-brand">Ani<span>Orbit</span></Link><p>Discover your next anime and TV show.</p><span className="ao-footer-note">ANIORBIT</span></div></footer>}
 function Tile({item,priority=false}){
  const score=Number(item?.meanScore||item?.averageScore||0);
@@ -528,20 +505,10 @@ function Home(){
  };
  const genres=['Action','Adventure','Comedy','Drama','Fantasy','Mystery','Romance','Sci-Fi'];
  const visibleResults=(results||[]).filter(item=>!isAdultAnime(item)&&(formatFilter==='all'||(formatFilter==='movie'?String(item?.format||'').toUpperCase()==='MOVIE':String(item?.format||'').toUpperCase()!=='MOVIE')));
- return <><Header onSearch={search} onSettings={()=>setSettingsOpen(v=>!v)}/>{settingsOpen&&<div className="ao-settings-panel" role="dialog" aria-label="AniOrbit settings"><div className="ao-settings-titlebar"><b>Settings</b><button onClick={()=>setSettingsOpen(false)} aria-label="Close settings">×</button></div><label><input type="checkbox" checked={prefs.autoplayTrailer} onChange={e=>setPrefs(p=>({...p,autoplayTrailer:e.target.checked}))}/> Autoplay muted trailers</label><label><input type="checkbox" checked={prefs.quickTags} onChange={e=>setPrefs(p=>({...p,quickTags:e.target.checked}))}/> Show quick genre tags</label><label><input type="checkbox" checked={prefs.autoServerRecovery!==false} onChange={e=>setPrefs(p=>({...p,autoServerRecovery:e.target.checked}))}/> Automatically try another direct server if playback fails</label><label><input type="checkbox" checked={Boolean(prefs.dataSaver)} onChange={e=>setPrefs(p=>({...p,dataSaver:e.target.checked}))}/> Reduce data use (disable autoplay trailers and heavy effects)</label><label className="ao-accent-setting">Accent colour<select value={prefs.accent} onChange={e=>setPrefs(p=>({...p,accent:e.target.value}))}><option value="lavender">Lavender</option><option value="blue">Blue</option><option value="mint">Mint</option></select></label><label className="ao-accent-setting">Default audio<select value={prefs.defaultAudio||'sub'} onChange={e=>setPrefs(p=>({...p,defaultAudio:e.target.value}))}><option value="sub">Subtitles (sub)</option><option value="dub">English dub (dub)</option></select></label></div>}<main className="ao-main">{results===null&&<section className="ao-home-intro" aria-label="AniOrbit search">
- <div className="ao-home-intro-copy">
-  <div className="ao-home-intro-brand"><span>Ani</span><span>Orbit</span></div>
-  <p className="ao-home-intro-subtitle">Find your next series.</p>
- </div>
- <form className="ao-home-search" onSubmit={search}>
-  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg>
-  <input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search anime..." aria-label="Search Anime" autoComplete="off" required/>
-  <button type="submit" disabled={busy}>{busy?'Searching':'Search'}<span>↵</span></button>
- </form>
-</section>}
+ return <><Header onSearch={search} onSettings={()=>setSettingsOpen(v=>!v)}/>{settingsOpen&&<div className="ao-settings-panel" role="dialog" aria-label="AniOrbit settings"><div className="ao-settings-titlebar"><b>Settings</b><button onClick={()=>setSettingsOpen(false)} aria-label="Close settings">×</button></div><label><input type="checkbox" checked={prefs.autoplayTrailer} onChange={e=>setPrefs(p=>({...p,autoplayTrailer:e.target.checked}))}/> Autoplay muted trailers</label><label><input type="checkbox" checked={prefs.quickTags} onChange={e=>setPrefs(p=>({...p,quickTags:e.target.checked}))}/> Show quick genre tags</label><label><input type="checkbox" checked={prefs.autoServerRecovery!==false} onChange={e=>setPrefs(p=>({...p,autoServerRecovery:e.target.checked}))}/> Automatically try another direct server if playback fails</label><label><input type="checkbox" checked={Boolean(prefs.dataSaver)} onChange={e=>setPrefs(p=>({...p,dataSaver:e.target.checked}))}/> Reduce data use (disable autoplay trailers and heavy effects)</label><label className="ao-accent-setting">Accent colour<select value={prefs.accent} onChange={e=>setPrefs(p=>({...p,accent:e.target.value}))}><option value="lavender">Lavender</option><option value="blue">Blue</option><option value="mint">Mint</option></select></label><label className="ao-accent-setting">Default audio<select value={prefs.defaultAudio||'sub'} onChange={e=>setPrefs(p=>({...p,defaultAudio:e.target.value}))}><option value="sub">Subtitles (sub)</option><option value="dub">English dub (dub)</option></select></label></div>}<main className="ao-main">
  {data.error&&<div className="ao-catalogue-error" role="alert"><span>The catalogue is temporarily unavailable. Your page is still working; try loading it again.</span><button type="button" onClick={()=>setCatalogueRetry(value=>value+1)} disabled={data.loading}>{data.loading?'Retrying…':'Try again'}</button></div>}
  {results===null?<>
- <section className="ao-hero">{featured?<> {prefs.autoplayTrailer&&!prefs.dataSaver&&!tvBrowser&&!reducedMotion&&trailerEmbed(featured)?<iframe className="ao-hero-trailer" loading="lazy" src={trailerEmbed(featured)} title={title(featured)+" muted trailer preview"} allow="autoplay; encrypted-media; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin"/>:<img className="ao-hero-bg" src={image(featured)} alt=""/>}<div className="ao-hero-overlay"/><div className="ao-hero-content"><div className="ao-spotlight">FEATURED ANIME</div><h1>{title(featured)}</h1><div className="ao-hero-meta"><span className="ao-chip">HD</span><span className="ao-chip">{featured.format||'TV'}</span><span>{featured.seasonYear||''}</span></div><p>{clean(featured.description||featured.synopsis).slice(0,210)||'Discover your next favourite anime.'}</p><div className="ao-hero-actions"><Link className="ao-watch" to={'/anime/'+featured.id}>View details</Link><button className="ao-more" onClick={()=>setSlide((slide+1)%Math.max(data.popular.length,1))}>Next pick</button><button className="ao-more" type="button" onClick={surpriseMe} disabled={surpriseLoading}>{surpriseLoading?'Finding…':'Surprise me'}</button></div></div>{surpriseMessage&&<p className="ao-error" role="status">{surpriseMessage}</p>}<div className="ao-dots">{data.popular.slice(0,6).map((x,i)=><button key={x.id||i} className={i===slide?'active':''} onClick={()=>setSlide(i)} aria-label={'Spotlight '+(i+1)}/>)}</div></>:<div className="ao-hero-empty"><div className="ao-spotlight">ANIORBIT DISCOVER</div><h1>Find your next anime obsession.</h1><p>Explore new worlds, unforgettable characters, and stories worth staying up for.</p></div>}</section>
+ <section className="ao-hero">{featured?<> {prefs.autoplayTrailer&&!prefs.dataSaver&&!tvBrowser&&!reducedMotion&&trailerEmbed(featured)?<iframe className="ao-hero-trailer" loading="lazy" src={trailerEmbed(featured)} title={title(featured)+" muted trailer preview"} allow="autoplay; encrypted-media; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin"/>:<img className="ao-hero-bg" src={image(featured)} alt=""/>}<div className="ao-hero-overlay"/><div className="ao-hero-content"><div className="ao-spotlight">Featured</div><h1>{title(featured)}</h1><div className="ao-hero-meta"><span>{featured.format||'TV'}</span>{featured.seasonYear&&<span>{featured.seasonYear}</span>}</div><p>{clean(featured.description||featured.synopsis).slice(0,210)||'Discover your next favourite anime.'}</p><div className="ao-hero-actions"><Link className="ao-watch" to={'/anime/'+featured.id}>View details</Link><button className="ao-more" onClick={()=>setSlide((slide+1)%Math.max(data.popular.length,1))}>Next pick</button><button className="ao-more" type="button" onClick={surpriseMe} disabled={surpriseLoading}>{surpriseLoading?'Finding…':'Surprise me'}</button></div></div>{surpriseMessage&&<p className="ao-error" role="status">{surpriseMessage}</p>}<div className="ao-dots">{data.popular.slice(0,6).map((x,i)=><button key={x.id||i} className={i===slide?'active':''} onClick={()=>setSlide(i)} aria-label={'Spotlight '+(i+1)}/>)}</div></>:<div className="ao-hero-empty"><div className="ao-spotlight">ANIORBIT DISCOVER</div><h1>Find your next anime obsession.</h1><p>Explore new worlds, unforgettable characters, and stories worth staying up for.</p></div>}</section>
  {prefs.quickTags&&<section className="ao-quick-tags" aria-label="Browse by genre"><span>Browse by genre</span>{genres.map(genre=><button key={genre} onClick={()=>filterGenre(genre)}>{genre}</button>)}</section>}
  <section className="ao-discovery-panel" aria-label="Advanced anime discovery">
   <div className="ao-discovery-titlebar"><div><span className="ao-discovery-kicker">FIND SOMETHING TO WATCH</span><h2>Advanced discovery</h2></div><button type="button" className="ao-discovery-toggle" aria-expanded={filtersOpen} onClick={()=>setFiltersOpen(value=>!value)}>{filtersOpen?'Hide filters':'Open filters'} <span>{filtersOpen?'−':'+'}</span></button></div>
@@ -1584,5 +1551,5 @@ function TVRemoteSupport(){
  },[navigate]);
  return null;
 }
-function App(){return <AppErrorBoundary><HashRouter><TVRemoteSupport/><ApiWarmup/><EpisodeAlertScheduler/><ProfileStatsSync/><React.Suspense fallback={<main className="ao-pending ao-page-loading" role="status">Loading page…</main>}><Routes><Route path="/" element={<Home/>}/><Route path="/tv" element={<TvShowsPage Header={Header} Footer={Footer}/>}/><Route path="/tv/:id" element={<TvShowsPage Header={Header} Footer={Footer}/>}/><Route path="/anime/:id" element={<Details/>}/><Route path="/watch/:id/:episode/:audio/:provider" element={<Watch/>}/><Route path="/user/:username" element={<ProfilePage/>}/><Route path="/community" element={<CommunityHub/>}/><Route path="/schedule" element={<SchedulePage/>}/><Route path="/lists" element={<CustomListsPage/>}/><Route path="/tracking" element={<TrackingPage/>}/><Route path="/stats" element={<StatsDashboard/>}/><Route path="/shared-lists" element={<SharedListsPage/>}/><Route path="/shared-lists/:id" element={<SharedListsPage/>}/><Route path="*" element={<NotFound/>}/></Routes></React.Suspense></HashRouter></AppErrorBoundary>}
+function App(){return <AppErrorBoundary><HashRouter><TVRemoteSupport/><ApiWarmup/><EpisodeAlertScheduler/><ProfileStatsSync/><React.Suspense fallback={<main className="ao-pending ao-page-loading" role="status">Loading page…</main>}><Routes><Route path="/" element={<Home/>}/><Route path="/tv" element={<TvShowsPage Header={Header} Footer={Footer}/>}/><Route path="/tv/:id" element={<TvShowsPage Header={Header} Footer={Footer}/>}/><Route path="/anime/:id" element={<Details/>}/><Route path="/watch/:id/:episode/:audio/:provider" element={<Watch/>}/><Route path="/user/:username" element={<><Header showSearch={false}/><ProfilePage/></>}/><Route path="/community" element={<CommunityHub/>}/><Route path="/schedule" element={<SchedulePage/>}/><Route path="/lists" element={<CustomListsPage/>}/><Route path="/tracking" element={<TrackingPage/>}/><Route path="/stats" element={<StatsDashboard/>}/><Route path="/shared-lists" element={<SharedListsPage/>}/><Route path="/shared-lists/:id" element={<SharedListsPage/>}/><Route path="*" element={<><Header showSearch={false}/><NotFound/></>}/></Routes></React.Suspense></HashRouter></AppErrorBoundary>}
 export default App;
