@@ -41,7 +41,7 @@ export default function NavigationShell({ onSearch, onSettings, showSearch = tru
   return (
     <>
       <aside className="ao-sidebar" aria-label="AniOrbit navigation">
-        <Link to="/" className="ao-sidebar-brand" aria-label="AniOrbit home">
+        <Link to="/" className="ao-sidebar-brand ao-brand" aria-label="AniOrbit home">
           <span>Ani</span><span>Orbit</span>
         </Link>
 
@@ -70,7 +70,7 @@ export default function NavigationShell({ onSearch, onSettings, showSearch = tru
         </div>
       </aside>
 
-      <header className="ao-appbar">
+      <header className="ao-appbar ao-topbar">
         <div className="ao-appbar-inner">
           {showSearch ? (
             <form className="ao-search" onSubmit={submit} role="search">
@@ -80,7 +80,7 @@ export default function NavigationShell({ onSearch, onSettings, showSearch = tru
                 value={query}
                 onChange={event => setQuery(event.target.value)}
                 placeholder="Search anime..."
-                aria-label="Search anime"
+                aria-label="Search Anime"
                 autoComplete="off"
                 required
               />
