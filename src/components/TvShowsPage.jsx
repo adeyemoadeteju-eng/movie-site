@@ -1,10 +1,9 @@
-import React,{useCallback,useEffect,useMemo,useState} from 'react';
+import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Link,useNavigate,useParams,useSearchParams} from 'react-router-dom';
 
 const SHOWS_KEY='aniorbit-owned-tv-shows-v1';
 const SETTINGS_KEY='aniorbit-tv-settings-v1';
-const DEFAULT_PLAYER_KEY='DEMO_36dcd57b';
-const IMG='https://image.tmdb.org/t/p/';
+const IMAGE_ROOT='https://image.tmdb.org/t/p/';
 
 function readShows(){
  try{
@@ -13,16 +12,53 @@ function readShows(){
  }catch{return [];}
 }
 function readSettings(){
- try{return {apiKey:String(JSON.parse(localStorage.getItem(SETTINGS_KEY)||'{}').apiKey||DEFAULT_PLAYER_KEY)};}catch{return {apiKey:DEFAULT_PLAYER_KEY};}
+ try{
+  const saved=JSON.parse(localStorage.getItem(SETTINGS_KEY)||'{}');
+  return {provider:saved.provider==='bingeapi'?'bingeapi':'framextv',bingeApiTemplate:typeof saved.bingeApiTemplate==='string'?saved.bingeApiTemplate:''};
+ }catch{return {provider:'framextv',bingeApiTemplate:''};}
 }
-function poster(path,size='w342'){return path?IMG+size+path:'';}
+function image(path,size='w342'){return path?IMAGE_ROOT+size+path:'';}
 function year(date){return date?String(date).slice(0,4):'—';}
 function rating(value){return Number(value)>0?Number(value).toFixed(1):'NR';}
-async function tvApi(path){
- const response=await fetch('/api/tv/'+path);
+function showName(show){return show?.name||show?.original_name||show?.title||'Untitled show';}
+async function tvApi(path,signal){
+ const response=await fetch('/api/tv/'+path,{headers:{Accept:'application/json'},signal});
  const data=await response.json().catch(()=>({}));
- if(!response.ok)throw new Error(data.error||'TV catalogue request failed.');
+ if(!response.ok)throw new Error(data.error||data.detail||'TV catalogue request failed ('+response.status+').');
  return data;
+}
+function reducedMotion(){return typeof window!=='undefined'&&typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;}
+function validBingeTemplate(template){
+ const value=String(template||'').trim();
+ if(!['{tmdbId}','{season}','{episode}'].every(token=>value.includes(token)))return false;
+ try{
+  const test=value.replaceAll('{tmdbId}','1').replaceAll('{season}','1').replaceAll('{episode}','1').replaceAll('{progress}','0');
+  return new URL(test).protocol==='https:';
+ }catch{return false;}
+}
+function buildPlayerUrl(settings,detail,season,episode,seconds){
+ if(!detail)return '';
+ if(settings.provider==='framextv'){
+  const params=new URLSearchParams({autoplay:'1',muted:'0'});
+  if(seconds>0)params.set('t',String(seconds));
+  return 'https://framextv.fun/embed/'+encodeURIComponent(detail.id)+'/'+encodeURIComponent(season)+'/'+encodeURIComponent(episode)+'?'+params.toString();
+ }
+ const template=String(settings.bingeApiTemplate||'').trim();
+ if(!validBingeTemplate(template))return '';
+ const rendered=template.replaceAll('{tmdbId}',encodeURIComponent(String(detail.id))).replaceAll('{season}',encodeURIComponent(String(season))).replaceAll('{episode}',encodeURIComponent(String(episode))).replaceAll('{progress}',encodeURIComponent(String(seconds)));
+ try{const url=new URL(rendered);return url.protocol==='https:'?url.href:'';}catch{return '';}
+}
+function TvRail({items,label,renderItem}){
+ const railRef=useRef(null);
+ const move=direction=>{const rail=railRef.current;if(rail)rail.scrollBy({left:direction*Math.max(250,Math.round(rail.clientWidth*.78)),behavior:reducedMotion()?'auto':'smooth'});};
+ if(!items.length)return null;
+ return <div className="ao-tv-rail-wrap"><div ref={railRef} className="ao-tv-rail" role="region" aria-label={label} tabIndex={0}>{items.map((item,index)=>renderItem(item,index))}</div><div className="ao-tv-rail-controls" aria-label={label+' controls'}><button type="button" onClick={()=>move(-1)} aria-label={'Scroll '+label+' left'}>‹</button><button type="button" onClick={()=>move(1)} aria-label={'Scroll '+label+' right'}>›</button></div></div>;
+}
+function TvCard({show,to,genres=[],subtitle}){
+ const title=showName(show);
+ const meta=subtitle||[year(show.first_air_date),...(show.genre_ids||[]).slice(0,2).map(id=>genres.find(genre=>genre.id===id)?.name).filter(Boolean)].filter(value=>value&&value!=='—').join(' · ')||'TV Series';
+ const posterPath=show.poster_path?image(show.poster_path):show.poster||'';
+ return <Link className="ao-tv-card-v2" to={to||('/tv/'+show.id)} aria-label={'Open '+title}><div className="ao-tv-card-poster">{posterPath?<img src={posterPath} alt="" loading="lazy" decoding="async"/>:<span>TV</span>}</div><div className="ao-tv-card-copy"><b>{title}</b><small>{meta}</small></div></Link>;
 }
 
 export default function TvShowsPage({Header,Footer}){
@@ -31,17 +67,20 @@ export default function TvShowsPage({Header,Footer}){
  const [searchParams,setSearchParams]=useSearchParams();
  const [shows,setShows]=useState(readShows);
  const [settings,setSettings]=useState(readSettings);
- const [apiKeyDraft,setApiKeyDraft]=useState(()=>readSettings().apiKey);
+ const [settingsDraft,setSettingsDraft]=useState(readSettings);
  const [settingsOpen,setSettingsOpen]=useState(false);
  const [settingsMessage,setSettingsMessage]=useState('');
  const [query,setQuery]=useState('');
  const [searchResults,setSearchResults]=useState([]);
+ const [searchLoading,setSearchLoading]=useState(false);
  const [trending,setTrending]=useState([]);
  const [popular,setPopular]=useState([]);
  const [genres,setGenres]=useState([]);
+ const [featuredIndex,setFeaturedIndex]=useState(0);
  const [selectedGenre,setSelectedGenre]=useState('');
+ const [genreResults,setGenreResults]=useState([]);
+ const [genreLoading,setGenreLoading]=useState(false);
  const [homeLoading,setHomeLoading]=useState(true);
- const [searchLoading,setSearchLoading]=useState(false);
  const [homeError,setHomeError]=useState('');
  const [detail,setDetail]=useState(null);
  const [detailLoading,setDetailLoading]=useState(false);
@@ -51,132 +90,171 @@ export default function TvShowsPage({Header,Footer}){
  const [seasonLoading,setSeasonLoading]=useState(false);
  const [episodeNumber,setEpisodeNumber]=useState(1);
  const [playerError,setPlayerError]=useState(false);
- const [progress,setProgress]=useState('');
+ const [progress,setProgress]=useState('0');
  const [formMessage,setFormMessage]=useState('');
- const isPlaying=searchParams.get('play')==='1';
- const playerKey=settings.apiKey.trim();
- const savedShow=useMemo(()=>shows.find(show=>show.tmdbId===String(id||''))||null,[shows,id]);
+ const catalogueRef=useRef(null);
  const isDetail=Boolean(id);
+ const isPlaying=searchParams.get('play')==='1';
+ const savedShow=useMemo(()=>shows.find(show=>show.tmdbId===String(id||''))||null,[shows,id]);
+ const featuredPool=trending.length?trending:popular;
+ const featured=featuredPool.length?featuredPool[featuredIndex%featuredPool.length]:null;
+ const providerReady=settings.provider==='framextv'||validBingeTemplate(settings.bingeApiTemplate);
+ const providerLabel=settings.provider==='bingeapi'?'BingeAPI':'frameXTV';
+ const currentProgress=Math.max(0,Math.floor(Number(searchParams.get('progress'))||0));
+ const embedUrl=useMemo(()=>buildPlayerUrl(settings,detail,seasonNumber,episodeNumber,currentProgress),[settings,detail,seasonNumber,episodeNumber,currentProgress]);
 
  useEffect(()=>{try{localStorage.setItem(SHOWS_KEY,JSON.stringify(shows));}catch{}},[shows]);
  useEffect(()=>{try{localStorage.setItem(SETTINGS_KEY,JSON.stringify(settings));}catch{}},[settings]);
+ useEffect(()=>{window.scrollTo({top:0,behavior:reducedMotion()?'auto':'smooth'});},[id]);
 
  const loadHome=useCallback(async()=>{
   setHomeLoading(true);setHomeError('');
-  try{
-   const [trend,pop,genre]=await Promise.all([
-    tvApi('trending/tv/week?page=1'),
-    tvApi('tv/popular?page=1'),
-    tvApi('genre/tv/list')
-   ]);
-   setTrending(trend.results||[]);setPopular(pop.results||[]);setGenres(genre.genres||[]);
-  }catch(error){setHomeError(error.message||'Could not load TV shows.');}
-  finally{setHomeLoading(false);}
+  const results=await Promise.allSettled([tvApi('trending/tv/week?page=1'),tvApi('tv/popular?page=1'),tvApi('genre/tv/list')]);
+  const trend=results[0].status==='fulfilled'?results[0].value.results||[]:[];
+  const pop=results[1].status==='fulfilled'?results[1].value.results||[]:[];
+  const genre=results[2].status==='fulfilled'?results[2].value.genres||[]:[];
+  setTrending(trend);setPopular(pop);setGenres(genre);
+  if(!trend.length&&!pop.length)setHomeError(results.find(result=>result.status==='rejected')?.reason?.message||'The TV catalogue is temporarily unavailable.');
+  setHomeLoading(false);
  },[]);
  useEffect(()=>{if(!isDetail)loadHome();},[isDetail,loadHome]);
 
  useEffect(()=>{
-  let active=true;
   if(!isDetail||!id)return;
+  let active=true;
   setDetail(null);setSeasonData(null);setDetailError('');setDetailLoading(true);
   tvApi('tv/'+encodeURIComponent(id)).then(data=>{
    if(!active)return;
    setDetail(data);
-   const initialSeason=Math.max(0,Number(searchParams.get('season'))||Number(data.seasons?.find(s=>s.season_number>0)?.season_number)||1);
-   setSeasonNumber(initialSeason);
+   const firstSeason=data.seasons?.find(season=>season.season_number>0)?.season_number||1;
+   const requested=Math.max(1,Number(searchParams.get('season'))||Number(savedShow?.lastSeason)||firstSeason);
+   setSeasonNumber(requested);
+   setEpisodeNumber(Math.max(1,Number(searchParams.get('episode'))||Number(savedShow?.lastEpisode)||1));
   }).catch(error=>{if(active)setDetailError(error.message||'Could not load this show.');})
    .finally(()=>{if(active)setDetailLoading(false);});
   return()=>{active=false;};
  },[id,isDetail]);
 
  useEffect(()=>{
-  let active=true;
   if(!detail||!isDetail)return;
-  setSeasonLoading(true);
+  let active=true;
+  setSeasonLoading(true);setSeasonData(null);
   tvApi('tv/'+detail.id+'/season/'+seasonNumber).then(data=>{
    if(!active)return;
    setSeasonData(data);
-   const requested=Math.max(1,Number(searchParams.get('episode'))||1);
-   setEpisodeNumber(data.episodes?.some(ep=>ep.episode_number===requested)?requested:(data.episodes?.[0]?.episode_number||1));
+   const requested=Math.max(1,Number(searchParams.get('episode'))||(savedShow?.lastSeason===seasonNumber?Number(savedShow.lastEpisode):1));
+   const available=(data.episodes||[]).some(episode=>Number(episode.episode_number)===requested);
+   setEpisodeNumber(available?requested:(data.episodes?.[0]?.episode_number||1));
   }).catch(error=>{if(active){setSeasonData(null);setDetailError(error.message||'Could not load this season.');}})
    .finally(()=>{if(active)setSeasonLoading(false);});
   return()=>{active=false;};
  },[detail?.id,seasonNumber,isDetail]);
 
  useEffect(()=>{
-  let active=true;
-  const clean=query.trim();
-  if(!clean){setSearchResults([]);setSearchLoading(false);return;}
-  setSearchLoading(true);
-  const timer=setTimeout(()=>{
-   tvApi('search/tv?query='+encodeURIComponent(clean)+'&page=1').then(data=>{if(active)setSearchResults(data.results||[]);})
-    .catch(error=>{if(active)setHomeError(error.message||'Search is unavailable.');})
-    .finally(()=>{if(active)setSearchLoading(false);});
-  },320);
-  return()=>{active=false;clearTimeout(timer);};
+  const term=query.trim();
+  if(!term){setSearchResults([]);setSearchLoading(false);return;}
+  let active=true;const controller=new AbortController();setSearchLoading(true);
+  const timer=setTimeout(()=>{tvApi('search/tv?query='+encodeURIComponent(term)+'&page=1',controller.signal).then(data=>{if(active)setSearchResults(data.results||[]);}).catch(error=>{if(active&&error.name!=='AbortError')setHomeError(error.message||'TV search is unavailable.');}).finally(()=>{if(active)setSearchLoading(false);});},260);
+  return()=>{active=false;clearTimeout(timer);controller.abort();};
  },[query]);
 
- const saveApiKey=()=>{
-  const key=apiKeyDraft.trim();
-  if(!key){setSettingsMessage('Enter your NexStream key.');return;}
-  setSettings({apiKey:key});setSettingsMessage('NexStream player key saved on this device.');setSettingsOpen(false);
+ useEffect(()=>{
+  if(!selectedGenre){setGenreResults([]);setGenreLoading(false);return;}
+  let active=true;const controller=new AbortController();setGenreLoading(true);
+  tvApi('discover/tv?with_genres='+encodeURIComponent(selectedGenre)+'&sort_by=popularity.desc&page=1',controller.signal).then(data=>{if(active)setGenreResults(data.results||[]);}).catch(error=>{if(active&&error.name!=='AbortError')setHomeError(error.message||'Could not load this genre.');}).finally(()=>{if(active)setGenreLoading(false);});
+  return()=>{active=false;controller.abort();};
+ },[selectedGenre]);
+
+ const scrollToCatalogue=()=>{if(catalogueRef.current)catalogueRef.current.scrollIntoView({behavior:reducedMotion()?'auto':'smooth',block:'start'});};
+ const openSettings=()=>{setSettingsDraft(settings);setSettingsMessage('');setSettingsOpen(value=>!value);};
+ const saveSettings=()=>{
+  const next={provider:settingsDraft.provider==='bingeapi'?'bingeapi':'framextv',bingeApiTemplate:String(settingsDraft.bingeApiTemplate||'').trim()};
+  if(next.provider==='bingeapi'&&!validBingeTemplate(next.bingeApiTemplate)){setSettingsMessage('Enter a valid HTTPS BingeAPI episode URL template with {tmdbId}, {season}, and {episode} placeholders.');return;}
+  setSettings(next);setSettingsMessage(next.provider+' settings saved on this device.');setSettingsOpen(false);
  };
  const addToLibrary=show=>{
-  const entry={tmdbId:String(show.id),title:show.name||show.original_name||'Untitled show',poster:poster(show.poster_path,'w342'),lastSeason:1,lastEpisode:1,updatedAt:Date.now()};
+  const entry={tmdbId:String(show.id),title:showName(show),poster:image(show.poster_path,'w342'),lastSeason:1,lastEpisode:1,updatedAt:Date.now()};
   setShows(previous=>[entry,...previous.filter(item=>item.tmdbId!==entry.tmdbId)]);
   setFormMessage(entry.title+' was added to your TV library.');
  };
  const removeShow=showId=>setShows(previous=>previous.filter(show=>show.tmdbId!==String(showId)));
- const playEpisode=()=>{
+ const saveEpisodePosition=()=>{
   if(!detail)return;
-  const seconds=Math.max(0,Math.floor(Number(progress)||0));
-  const params={season:String(seasonNumber),episode:String(episodeNumber),play:'1'};
-  if(seconds>0)params.progress=String(seconds);
-  const saved={tmdbId:String(detail.id),title:detail.name,poster:poster(detail.poster_path,'w342'),lastSeason:seasonNumber,lastEpisode:episodeNumber,updatedAt:Date.now()};
-  setShows(previous=>[saved,...previous.filter(show=>show.tmdbId!==saved.tmdbId)]);
-  setPlayerError(false);setSearchParams(params);
+  const entry={tmdbId:String(detail.id),title:detail.name||detail.original_name||'Untitled show',poster:image(detail.poster_path,'w342'),lastSeason:seasonNumber,lastEpisode:episodeNumber,progressSeconds:Math.max(0,Math.floor(Number(progress)||0)),updatedAt:Date.now()};
+  setShows(previous=>[entry,...previous.filter(show=>show.tmdbId!==entry.tmdbId)]);
  };
- const embedUrl=useMemo(()=>{
-  if(!detail||!isPlaying||!playerKey)return '';
-  const params=new URLSearchParams({apikey:playerKey});
-  const seconds=Math.max(0,Math.floor(Number(searchParams.get('progress'))||0));
-  if(seconds>0)params.set('progress',String(seconds));
-  return 'https://api.codespecters.com/embed/tv/'+detail.id+'/'+seasonNumber+'/'+episodeNumber+'?'+params.toString();
- },[detail,isPlaying,playerKey,searchParams,seasonNumber,episodeNumber]);
- const ShowCard=({show})=><article className="ao-tv-catalog-card" key={show.id}><Link to={'/tv/'+show.id} className="ao-tv-catalog-link"><div className="ao-tv-catalog-poster">{show.poster_path?<img src={poster(show.poster_path)} alt="" loading="lazy"/>:<span>TV</span>}<span className="ao-tv-score">★ {rating(show.vote_average)}</span></div><div className="ao-tv-catalog-copy"><b>{show.name||show.original_name}</b><small>{year(show.first_air_date)} · {(show.genre_ids||[]).slice(0,2).map(g=>genres.find(item=>item.id===g)?.name).filter(Boolean).join(' · ')||'TV Series'}</small></div></Link></article>;
- const settingsPanel=settingsOpen&&<section className="ao-tv-settings" aria-label="TV player settings"><div><b>NexStream player key</b><p>This is separate from your TMDB catalogue key. Replace the demo value if NexStream requires a key authorized for AniOrbit.</p></div><label>Player API key<input type="password" autoComplete="off" value={apiKeyDraft} onChange={event=>setApiKeyDraft(event.target.value)}/></label><div className="ao-tv-settings-actions"><button type="button" onClick={saveApiKey}>Save key</button><button type="button" className="ao-tv-quiet" onClick={()=>setSettingsOpen(false)}>Cancel</button></div>{settingsMessage&&<p className="ao-tv-form-message" role="status">{settingsMessage}</p>}</section>;
+ const chooseEpisode=number=>{setEpisodeNumber(number);setPlayerError(false);setSearchParams({season:String(seasonNumber),episode:String(number)});};
+ const chooseSeason=number=>{setSeasonNumber(Number(number));setPlayerError(false);setSearchParams({season:String(number),episode:'1'});};
+ const playEpisode=()=>{
+  if(!detail||!providerReady||!embedUrl)return;
+  saveEpisodePosition();setPlayerError(false);
+  const params={season:String(seasonNumber),episode:String(episodeNumber),play:'1'};
+  const seconds=Math.max(0,Math.floor(Number(progress)||0));if(seconds>0)params.progress=String(seconds);
+  setSearchParams(params);
+ };
+ const stepEpisode=direction=>{
+  const episodes=seasonData?.episodes||[];
+  const current=episodes.findIndex(episode=>Number(episode.episode_number)===episodeNumber);
+  const next=episodes[current+direction];if(next)chooseEpisode(Number(next.episode_number));
+ };
+
+ const settingsPanel=settingsOpen&&<section className="ao-tv-settings-v2" aria-label="TV player settings">
+  <div className="ao-tv-settings-intro"><b>Playback settings</b><p>Choose the player used for TV episodes. Your choice is saved on this device and does not change Anime playback.</p></div>
+  <label>Provider<select aria-label="TV playback provider" value={settingsDraft.provider} onChange={event=>setSettingsDraft(value=>({...value,provider:event.target.value}))}><option value="framextv">frameXTV</option><option value="bingeapi">BingeAPI</option></select></label>
+  {settingsDraft.provider==='bingeapi'&&<label className="ao-tv-template-field">BingeAPI episode URL template<input type="url" autoComplete="url" spellCheck="false" placeholder="https://your-api.example/embed/{tmdbId}/{season}/{episode}" value={settingsDraft.bingeApiTemplate} onChange={event=>setSettingsDraft(value=>({...value,bingeApiTemplate:event.target.value}))}/><small>Use {'{tmdbId}'} for the show ID, {'{season}'} for the season, {'{episode}'} for the episode, and optionally {'{progress}'} for the start time. HTTPS is required.</small></label>}
+  <div className="ao-tv-settings-actions"><button type="button" className="ao-tv-action-primary" onClick={saveSettings}>Save settings</button><button type="button" className="ao-tv-action-quiet" onClick={()=>setSettingsOpen(false)}>Cancel</button></div>
+  {settingsMessage&&<p className="ao-tv-form-message" role="status">{settingsMessage}</p>}
+ </section>;
 
  if(isDetail){
   const inLibrary=Boolean(savedShow);
-  return <>{Header&&<Header showSearch={false}/>}<main className="ao-main ao-tv-page">
+  const canPlay=providerReady&&Boolean(embedUrl);
+  const selectedEpisode=(seasonData?.episodes||[]).find(episode=>Number(episode.episode_number)===episodeNumber);
+  return <>{Header&&<Header showSearch={false}/>}<main className="ao-main ao-tv-page ao-tv-detail-page">
    {settingsPanel}
-   {detailLoading?<div className="ao-tv-empty"><span className="ao-tv-kicker">ANIORBIT TV</span><h2>Loading show…</h2></div>:detailError||!detail?<div className="ao-tv-empty"><h1>Couldn't load this show</h1><p>{detailError||'The show may not exist.'}</p><Link className="ao-tv-primary" to="/tv">Back to TV Shows</Link></div>:<>
-    <section className="ao-tv-detail-hero" style={detail.backdrop_path?{backgroundImage:'linear-gradient(90deg,rgba(12,14,20,.98) 0%,rgba(12,14,20,.83) 55%,rgba(12,14,20,.5) 100%),url('+poster(detail.backdrop_path,'w1280')+')'}:{}}>
-     <div className="ao-tv-detail-poster">{detail.poster_path?<img src={poster(detail.poster_path,'w500')} alt={detail.name+' poster'}/>:<span>TV</span>}</div>
-     <div className="ao-tv-detail-info"><span className="ao-tv-kicker">TV SERIES · {year(detail.first_air_date)}</span><h1>{detail.name}</h1>{detail.tagline&&<i>{detail.tagline}</i>}<div className="ao-tv-detail-meta"><span>★ {rating(detail.vote_average)}</span><span>{detail.number_of_seasons} seasons</span><span>{detail.number_of_episodes} episodes</span><span>{detail.status}</span></div><p>{detail.overview||'No description is available for this series yet.'}</p><div className="ao-tv-detail-actions"><button className="ao-tv-primary" type="button" onClick={()=>addToLibrary(detail)}>{inLibrary?'Update my library':'＋ Add to my library'}</button><Link className="ao-tv-secondary" to="/tv">← All TV Shows</Link></div></div>
+   {detailLoading?<div className="ao-tv-state"><span className="ao-tv-eyebrow">ANIORBIT TV</span><h2>Loading show…</h2></div>:detailError||!detail?<div className="ao-tv-state"><h1>Couldn't load this show</h1><p>{detailError||'The show may not exist.'}</p><Link className="ao-tv-action-primary" to="/tv">Back to TV Shows</Link></div>:<>
+    <section className="ao-tv-detail-banner" style={detail.backdrop_path?{backgroundImage:'linear-gradient(90deg,rgba(10,11,13,.97) 0%,rgba(10,11,13,.83) 48%,rgba(10,11,13,.38) 100%),url("'+image(detail.backdrop_path,'w1280')+'")'}:{}}>
+     <div className="ao-tv-detail-poster">{detail.poster_path?<img src={image(detail.poster_path,'w500')} alt={detail.name+' poster'} fetchPriority="high"/>:<span>TV</span>}</div>
+     <div className="ao-tv-detail-copy"><span className="ao-tv-eyebrow">TV SERIES · {year(detail.first_air_date)}</span><h1>{detail.name}</h1>{detail.tagline&&<p className="ao-tv-tagline">{detail.tagline}</p>}<div className="ao-tv-meta"><span>★ {rating(detail.vote_average)}</span><span>{detail.number_of_seasons||0} seasons</span><span>{detail.number_of_episodes||0} episodes</span><span>{detail.status||'Series'}</span></div><p className="ao-tv-overview">{detail.overview||'No description is available for this show yet.'}</p><div className="ao-tv-detail-actions"><button type="button" className="ao-tv-action-primary" onClick={()=>inLibrary?removeShow(detail.id):addToLibrary(detail)}>{inLibrary?'Remove from My TV Shows':'+ Add to My TV Shows'}</button><button type="button" className="ao-tv-action-quiet" onClick={openSettings}>Player · {providerLabel}</button><Link className="ao-tv-action-link" to="/tv">Back to TV Shows</Link></div></div>
     </section>
-    <section className="ao-tv-watch">
-     <div className="ao-tv-panel-heading"><div><span className="ao-tv-kicker">EPISODE GUIDE</span><h2>Choose an episode</h2></div><span>{detail.number_of_episodes||0} episodes</span></div>
-     <div className="ao-tv-episode-controls"><label>Season<select value={seasonNumber} onChange={event=>{setSeasonNumber(Number(event.target.value));setSearchParams({season:event.target.value});}}>{(detail.seasons||[]).map(season=><option key={season.id} value={season.season_number}>{season.name}</option>)}</select></label><label>Episode<select value={episodeNumber} onChange={event=>setEpisodeNumber(Number(event.target.value))} disabled={seasonLoading||!seasonData?.episodes?.length}>{(seasonData?.episodes||[]).map(ep=><option key={ep.id} value={ep.episode_number}>Episode {ep.episode_number} · {ep.name}</option>)}</select></label><label>Start at (seconds)<input type="number" min="0" step="1" placeholder="0" value={progress} onChange={event=>setProgress(event.target.value)}/></label><button type="button" className="ao-tv-primary" onClick={playEpisode} disabled={!playerKey||seasonLoading||!seasonData?.episodes?.length}>Play episode</button></div>
-     {seasonLoading&&<p className="ao-tv-provider-note">Loading season episodes…</p>}
-     {seasonData?.episodes?.length>0&&<div className="ao-tv-episode-list">{seasonData.episodes.map(ep=><button type="button" key={ep.id} className={'ao-tv-episode-row'+(episodeNumber===ep.episode_number?' active':'')} onClick={()=>setEpisodeNumber(ep.episode_number)}><span className="ao-tv-episode-thumb">{ep.still_path?<img src={poster(ep.still_path,'w300')} alt="" loading="lazy"/>:<span>▶</span>}</span><span className="ao-tv-episode-copy"><b>{ep.episode_number}. {ep.name}</b><small>{ep.air_date||'Air date unknown'}{ep.runtime?' · '+ep.runtime+' min':''}</small><small>{ep.overview||'No episode description available.'}</small></span><span className="ao-tv-episode-arrow">›</span></button>)}</div>}
-     {isPlaying&&<div className="ao-tv-player-wrap"><div className="ao-tv-player-heading"><div><span>NOW PLAYING</span><h2>{detail.name} · S{seasonNumber} E{episodeNumber}</h2></div><button type="button" className="ao-tv-quiet" onClick={()=>setSearchParams({season:String(seasonNumber),episode:String(episodeNumber)})}>Close player</button></div>{playerError&&<p className="ao-tv-provider-note" role="status">The player reported an error. Check your NexStream key and provider access.</p>}<iframe key={embedUrl} className="ao-tv-player" src={embedUrl} title={detail.name+' season '+seasonNumber+' episode '+episodeNumber} allow="autoplay; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" onError={()=>setPlayerError(true)}/><p className="ao-tv-provider-note">Playback is provided by NexStream. Availability depends on the provider and your rights to the show.</p></div>}
+    <section className="ao-tv-watch-section" aria-labelledby="ao-tv-episode-heading">
+     <div className="ao-tv-section-heading"><div><span className="ao-tv-eyebrow">EPISODE GUIDE</span><h2 id="ao-tv-episode-heading">Choose an episode</h2></div><span>{detail.number_of_episodes||0} episodes</span></div>
+     <div className="ao-tv-episode-toolbar">
+      <label>Season<select value={seasonNumber} onChange={event=>chooseSeason(event.target.value)}>{(detail.seasons||[]).map(season=><option key={season.id} value={season.season_number}>{season.name}</option>)}</select></label>
+      <label>Episode<select value={episodeNumber} onChange={event=>chooseEpisode(Number(event.target.value))} disabled={seasonLoading||!seasonData?.episodes?.length}>{(seasonData?.episodes||[]).map(episode=><option key={episode.id} value={episode.episode_number}>Episode {episode.episode_number} · {episode.name}</option>)}</select></label>
+      <label>Start at (seconds)<input type="number" min="0" step="1" inputMode="numeric" value={progress} onChange={event=>setProgress(event.target.value)}/></label>
+      <div className="ao-tv-episode-actions"><button type="button" className="ao-tv-action-quiet" onClick={()=>stepEpisode(-1)} disabled={!seasonData?.episodes?.length||episodeNumber<=1}>Previous</button><button type="button" className="ao-tv-action-quiet" onClick={()=>stepEpisode(1)} disabled={!seasonData?.episodes?.length||episodeNumber>=(seasonData?.episodes?.length||0)}>Next</button><button type="button" className="ao-tv-action-primary" onClick={playEpisode} disabled={!canPlay||seasonLoading||!seasonData?.episodes?.length}>Play episode</button></div>
+     </div>
+     {settings.provider==='bingeapi'&&!providerReady&&<p className="ao-tv-inline-note">Add your BingeAPI episode URL template in Player settings to enable playback.</p>}
+     {seasonLoading&&<p className="ao-tv-inline-note" role="status">Loading episodes…</p>}
+     {selectedEpisode&&<p className="ao-tv-selected-episode"><b>Selected:</b> Episode {selectedEpisode.episode_number} · {selectedEpisode.name||'Untitled episode'}{selectedEpisode.runtime?' · '+selectedEpisode.runtime+' min':''}</p>}
+     {seasonData?.episodes?.length>0&&<div className="ao-tv-episode-list">{seasonData.episodes.map(episode=><button type="button" key={episode.id} className={'ao-tv-episode-row-v2'+(episodeNumber===episode.episode_number?' is-selected':'')} onClick={()=>chooseEpisode(Number(episode.episode_number))}><span className="ao-tv-episode-art">{episode.still_path?<img src={image(episode.still_path,'w300')} alt="" loading="lazy" decoding="async"/>:<span>▶</span>}</span><span className="ao-tv-episode-copy"><b>{episode.episode_number}. {episode.name||'Episode '+episode.episode_number}</b><small>{episode.air_date||'Air date unknown'}{episode.runtime?' · '+episode.runtime+' min':''}</small><small>{episode.overview||'No episode description available.'}</small></span><span className="ao-tv-episode-arrow">›</span></button>)}</div>}
+     {isPlaying&&embedUrl&&<div className="ao-tv-player-wrap"><div className="ao-tv-player-heading"><div><span className="ao-tv-eyebrow">NOW PLAYING · {providerLabel}</span><h2>{detail.name} · S{seasonNumber} E{episodeNumber}</h2></div><button type="button" className="ao-tv-action-quiet" onClick={()=>setSearchParams({season:String(seasonNumber),episode:String(episodeNumber)})}>Close player</button></div>{playerError&&<p className="ao-tv-inline-note" role="alert">The player could not be loaded. Check the selected provider or switch providers in Player settings.</p>}<iframe key={embedUrl} className="ao-tv-player-v2" src={embedUrl} title={detail.name+' season '+seasonNumber+' episode '+episodeNumber} allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" onError={()=>setPlayerError(true)}/><p className="ao-tv-inline-note">Playback is provided by {providerLabel}. Provider availability may vary by title.</p></div>}
     </section>
    </>}
   </main>{Footer&&<Footer/>}</>;
  }
 
- return <>{Header&&<Header showSearch={false}/>}<main className="ao-main ao-tv-page">
-  <section className="ao-tv-hero"><div><span className="ao-tv-kicker">ANIORBIT ORIGINAL · TV</span><h1>TV Shows</h1><p>Discover series from around the world. Search, explore seasons and episodes, and keep your favourites in a separate TV library.</p></div><div className="ao-tv-hero-actions"><button className="ao-tv-secondary" type="button" onClick={()=>setSettingsOpen(value=>!value)}>Player settings</button></div></section>
+ const recentShows=[...shows].sort((a,b)=>(Number(b.updatedAt)||0)-(Number(a.updatedAt)||0));
+ const continueShows=recentShows.filter(show=>Number(show.lastEpisode)>0);
+ const showingSearch=Boolean(query.trim());
+ const showingGenre=Boolean(selectedGenre);
+ const filteredShows=showingSearch?searchResults:genreResults;
+ return <>{Header&&<Header showSearch={false}/>}<main className="ao-main ao-tv-page ao-tv-home-page">
+  {featured&&<section className="ao-tv-featured" style={featured.backdrop_path?{backgroundImage:'linear-gradient(90deg,rgba(10,11,13,.96) 0%,rgba(10,11,13,.78) 49%,rgba(10,11,13,.28) 100%),url("'+image(featured.backdrop_path,'w1280')+'")'}:{}}>
+   <div className="ao-tv-featured-copy"><span className="ao-tv-eyebrow">ANIORBIT · FEATURED SERIES</span><h1>{showName(featured)}</h1><div className="ao-tv-meta"><span>{year(featured.first_air_date)}</span><span>★ {rating(featured.vote_average)}</span><span>TV Series</span></div><p>{featured.overview||'Find a new series to settle into. Browse popular shows, explore genres, and keep your favourites together.'}</p><div className="ao-tv-featured-actions"><Link className="ao-tv-action-primary" to={'/tv/'+featured.id}>View show</Link><button type="button" className="ao-tv-action-link" onClick={scrollToCatalogue}>Browse shows ↓</button><button type="button" className="ao-tv-action-link" onClick={()=>setFeaturedIndex(index=>(index+1)%Math.max(featuredPool.length,1))}>Next pick</button></div></div>
+   <div className="ao-tv-featured-index"><span>{String((featuredIndex%Math.max(featuredPool.length,1))+1).padStart(2,'0')}</span><i/> {String(Math.max(featuredPool.length,1)).padStart(2,'0')}</div>
+  </section>}
+  <div className="ao-tv-tools-row"><label className="ao-tv-searchbox"><span aria-hidden="true">⌕</span><input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Search TV shows…" aria-label="Search TV shows"/>{query&&<button type="button" onClick={()=>setQuery('')} aria-label="Clear TV search">×</button>}</label><button type="button" className="ao-tv-tool-button" onClick={openSettings}>Player settings · {providerLabel}</button></div>
   {settingsPanel}
-  <section className="ao-tv-searchbar"><span>⌕</span><input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Search thousands of TV shows…" aria-label="Search TV shows"/>{query&&<button type="button" onClick={()=>setQuery('')}>Clear</button>}</section>
-  {query.trim()?<section className="ao-tv-catalog-section"><div className="ao-tv-panel-heading"><div><span className="ao-tv-kicker">SEARCH RESULTS</span><h2>{searchLoading?'Searching…':'Results for “'+query.trim()+'”'}</h2></div><span>{searchResults.length} shown</span></div>{searchLoading?<div className="ao-tv-loading">Searching TV catalogue…</div>:searchResults.length?<div className="ao-tv-catalog-grid">{searchResults.map(show=><ShowCard key={show.id} show={show}/>)}</div>:<div className="ao-tv-empty"><h3>No shows found</h3><p>Try another title.</p></div>}</section>:<>
-   {homeError&&<div className="ao-tv-error" role="alert">{homeError} <button type="button" onClick={loadHome}>Retry</button></div>}
-   {homeLoading?<div className="ao-tv-loading">Loading the TV catalogue…</div>:<>
-    <section className="ao-tv-catalog-section"><div className="ao-tv-panel-heading"><div><span className="ao-tv-kicker">WHAT'S HOT</span><h2>Trending This Week</h2></div></div><div className="ao-tv-catalog-grid">{trending.map(show=><ShowCard key={show.id} show={show}/>)}</div></section>
-    <section className="ao-tv-catalog-section"><div className="ao-tv-panel-heading"><div><span className="ao-tv-kicker">FAN FAVOURITES</span><h2>Popular TV Shows</h2></div></div><div className="ao-tv-catalog-grid">{popular.map(show=><ShowCard key={show.id} show={show}/>)}</div></section>
-   </>}
+  {homeError&&<div className="ao-tv-error-v2" role="alert"><span>{homeError}</span><button type="button" onClick={loadHome} disabled={homeLoading}>{homeLoading?'Loading…':'Retry'}</button></div>}
+  {showingSearch?<section className="ao-tv-content-section" ref={catalogueRef}><div className="ao-tv-section-heading"><div><span className="ao-tv-eyebrow">SEARCH</span><h2>{searchLoading?'Searching…':'Results for “'+query.trim()+'”'}</h2></div><span>{searchResults.length} found</span></div>{searchLoading?<p className="ao-tv-inline-note">Searching the TV catalogue…</p>:searchResults.length?<TvRail items={searchResults} label="TV search results" renderItem={(show,index)=><TvCard key={show.id||index} show={show} genres={genres}/>} />:<div className="ao-tv-state"><h3>No shows found</h3><p>Try a different title.</p></div>}</section>:showingGenre?<section className="ao-tv-content-section" ref={catalogueRef}><div className="ao-tv-section-heading"><div><span className="ao-tv-eyebrow">GENRE</span><h2>{genres.find(genre=>String(genre.id)===String(selectedGenre))?.name||'TV Shows'}</h2></div><button type="button" className="ao-tv-action-link" onClick={()=>setSelectedGenre('')}>Clear genre ×</button></div>{genreLoading?<p className="ao-tv-inline-note">Loading shows…</p>:genreResults.length?<TvRail items={genreResults} label="Filtered TV shows" renderItem={(show,index)=><TvCard key={show.id||index} show={show} genres={genres}/>} />:<div className="ao-tv-state"><h3>No shows in this list</h3><p>Try another genre.</p></div>}</section>:<>
+   {shows.length>0&&<section className="ao-tv-content-section"><div className="ao-tv-section-heading"><div><span className="ao-tv-eyebrow">PICK UP WHERE YOU LEFT OFF</span><h2>Continue Watching</h2></div><span>{continueShows.length} saved</span></div>{continueShows.length?<TvRail items={continueShows} label="Continue watching" renderItem={(show,index)=><TvCard key={show.tmdbId||index} show={show} to={'/tv/'+show.tmdbId+'?season='+(show.lastSeason||1)+'&episode='+(show.lastEpisode||1)} subtitle={'Continue · S'+(show.lastSeason||1)+' E'+(show.lastEpisode||1)}/>} />:<p className="ao-tv-inline-note">Choose a show and play an episode to have it appear here.</p>}</section>}
+   <section className="ao-tv-content-section ao-tv-genre-section"><div className="ao-tv-section-heading"><div><span className="ao-tv-eyebrow">FIND YOUR NEXT SERIES</span><h2>Browse by genre</h2></div></div><div className="ao-tv-genre-list">{genres.map(genre=><button type="button" key={genre.id} onClick={()=>{setQuery('');setSelectedGenre(String(genre.id));scrollToCatalogue();}}>{genre.name}</button>)}</div></section>
+   <section className="ao-tv-content-section" id="tv-catalogue" ref={catalogueRef}><div className="ao-tv-section-heading"><div><span className="ao-tv-eyebrow">WHAT'S HOT</span><h2>Trending This Week</h2></div><span>{trending.length} titles</span></div>{homeLoading?<p className="ao-tv-inline-note">Loading TV shows…</p>:trending.length?<TvRail items={trending} label="Trending this week" renderItem={(show,index)=><TvCard key={show.id||index} show={show} genres={genres}/>} />:<div className="ao-tv-state"><p>Trending titles are not available right now.</p></div>}</section>
+   <section className="ao-tv-content-section"><div className="ao-tv-section-heading"><div><span className="ao-tv-eyebrow">FAN FAVOURITES</span><h2>Popular TV Shows</h2></div><span>{popular.length} titles</span></div>{homeLoading?<p className="ao-tv-inline-note">Loading popular shows…</p>:popular.length?<TvRail items={popular} label="Popular TV shows" renderItem={(show,index)=><TvCard key={show.id||index} show={show} genres={genres}/>} />:<div className="ao-tv-state"><p>Popular shows are not available right now.</p></div>}</section>
+   <section className="ao-tv-content-section"><div className="ao-tv-section-heading"><div><span className="ao-tv-eyebrow">YOUR COLLECTION</span><h2>My TV Shows</h2></div><span>{shows.length} saved</span></div>{formMessage&&<p className="ao-tv-inline-note" role="status">{formMessage}</p>}{shows.length?<TvRail items={recentShows} label="My TV shows" renderItem={(show,index)=><div className="ao-tv-library-card" key={show.tmdbId||index}><TvCard show={show} to={'/tv/'+show.tmdbId} subtitle={'Last opened · S'+(show.lastSeason||1)+' E'+(show.lastEpisode||1)}/><button type="button" className="ao-tv-remove-button" onClick={()=>removeShow(show.tmdbId)} aria-label={'Remove '+show.title+' from My TV Shows'}>Remove</button></div>} />:<div className="ao-tv-state"><h3>Your TV library is ready</h3><p>Open a show and choose “Add to My TV Shows” to keep it here.</p></div>}</section>
   </>}
-  <section className="ao-tv-library-section"><div className="ao-tv-panel-heading"><div><span className="ao-tv-kicker">YOUR COLLECTION</span><h2>My TV Shows</h2></div><span>{shows.length} saved</span></div>{formMessage&&<p className="ao-tv-form-message" role="status">{formMessage}</p>}{shows.length?<div className="ao-tv-grid">{shows.map(show=><article className="ao-tv-card" key={show.tmdbId}><Link className="ao-tv-card-link" to={'/tv/'+show.tmdbId}><div className="ao-tv-card-art">{show.poster?<img src={show.poster} alt="" loading="lazy"/>:<span>TV</span>}</div><div className="ao-tv-card-copy"><b>{show.title}</b><small>Last opened · S{show.lastSeason||1} E{show.lastEpisode||1}</small></div></Link><button type="button" className="ao-tv-remove" onClick={()=>removeShow(show.tmdbId)} aria-label={'Remove '+show.title}>×</button></article>)}</div>:<div className="ao-tv-empty"><h3>Your library is ready</h3><p>Open any show and choose “Add to my library” to save it here.</p></div>}</section>
+  <div className="ao-tv-bottom-note">AniOrbit TV · Your shows, all in one place.</div>
  </main>{Footer&&<Footer/>}</>;
 }
