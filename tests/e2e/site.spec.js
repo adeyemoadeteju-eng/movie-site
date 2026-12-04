@@ -98,15 +98,12 @@ test('Surprise Me selects a random anime from the full catalogue, not the homepa
   expect(requestedPages).toContain(21);
 });
 
-test('TMDB TV catalogue search, episode guide and NexStream playback work together', async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem('aniorbit-tv-settings-v1', JSON.stringify({ apiKey: 'TEST_TV_PLAYER_KEY' }));
-  });
+test('TMDB TV catalogue search, episode guide and frameXTV/BingeAPI providers work together', async ({ page }) => {
   await page.route('**/api/tv/**', async route => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace(/^\/api\/tv\//, '');
     let body = {};
-    if (path === 'trending/tv/week') body = { results: [{ id: 1399, name: 'Example Test Series', poster_path: null, first_air_date: '2011-04-17', vote_average: 8.5, genre_ids: [18] }] };
+    if (path === 'trending/tv/week') body = { results: [{ id: 1399, name: 'Example Test Series', poster_path: null, backdrop_path: null, first_air_date: '2011-04-17', vote_average: 8.5, genre_ids: [18], overview: 'A test series.' }] };
     else if (path === 'tv/popular') body = { results: [] };
     else if (path === 'genre/tv/list') body = { genres: [{ id: 18, name: 'Drama' }] };
     else if (path === 'search/tv') body = { results: [{ id: 1399, name: 'Example Test Series', poster_path: null, first_air_date: '2011-04-17', vote_average: 8.5, genre_ids: [18] }] };
@@ -115,28 +112,50 @@ test('TMDB TV catalogue search, episode guide and NexStream playback work togeth
     else return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'Not found' }) });
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
-
-  await page.route('https://api.codespecters.com/embed/tv/**', route => route.fulfill({
-    status: 200, contentType: 'text/html', body: '<!doctype html><title>TV embed mock</title>'
+  await page.route('https://framextv.fun/embed/**', route => route.fulfill({
+    status: 200, contentType: 'text/html', body: '<!doctype html><title>frameXTV mock</title>'
   }));
+  await page.route('https://bingeapi.example.test/embed/**', route => route.fulfill({
+    status: 200, contentType: 'text/html', body: '<!doctype html><title>BingeAPI mock</title>'
+  }));
+
   await page.goto(pagePath + '#/tv');
+  await expect(page.getByRole('heading', { name: 'Example Test Series' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Trending This Week' })).toBeVisible();
+  await page.getByRole('button', { name: 'Browse shows ↓' }).click();
+  await expect(page.locator('#tv-catalogue')).toBeInViewport();
+
   await page.getByLabel('Search TV shows').fill('Example Test');
   await page.getByRole('link', { name: /Example Test Series/ }).first().click();
   await expect(page.getByRole('heading', { name: 'Example Test Series' })).toBeVisible();
   await expect(page.getByText('A test series.')).toBeVisible();
-  await expect(page.getByRole('button', { name: /Add to my library/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Add to My TV Shows/ })).toBeVisible();
   await page.getByLabel('Episode').selectOption('2');
   await page.getByLabel('Start at (seconds)').fill('95');
   await page.getByRole('button', { name: 'Play episode' }).click();
 
-  await expect(page.locator('.ao-tv-player')).toHaveAttribute(
+  await expect(page.locator('.ao-tv-player-v2')).toHaveAttribute(
     'src',
-    'https://api.codespecters.com/embed/tv/1399/1/2?apikey=TEST_TV_PLAYER_KEY&progress=95'
+    'https://framextv.fun/embed/1399/1/2?autoplay=1&muted=0&t=95'
   );
-  await page.getByRole('button', { name: 'Add to my library' }).click();
-  await expect(page.getByRole('button', { name: 'Update my library' })).toBeVisible();
-  await expect.poll(async () => page.evaluate(() => JSON.parse(localStorage.getItem('aniorbit-owned-tv-shows-v1') || '[]').length)).toBe(1);
+  await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', {
+    origin: 'https://framextv.fun',
+    data: { type: 'frameXTV:timeupdate', currentTime: 123 }
+  })));
+  await expect.poll(async () => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('aniorbit-owned-tv-shows-v1') || '[]')[0]?.progressSeconds
+  )).toBe(123);
+  await page.getByRole('button', { name: 'Player · frameXTV' }).click();
+  await page.getByLabel('TV playback provider').selectOption('bingeapi');
+  await page.getByLabel('BingeAPI episode URL template').fill('https://bingeapi.example.test/embed/{tmdbId}/{season}/{episode}?t={progress}');
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.locator('.ao-tv-player-v2')).toHaveAttribute(
+    'src',
+    'https://bingeapi.example.test/embed/1399/1/2?t=95'
+  );
+  await expect(page.getByText('NexStream', { exact: false })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Remove from My TV Shows' }).click();
+  await expect.poll(async () => page.evaluate(() => JSON.parse(localStorage.getItem('aniorbit-owned-tv-shows-v1') || '[]').length)).toBe(0);
 });
 
 test('ani.pm is checked before alternatives and becomes the default source', async ({ page }) => {
