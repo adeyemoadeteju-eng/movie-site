@@ -138,6 +138,7 @@ test('TMDB TV catalogue search, episode guide and EmbedWave/frameXTV/BingeAPI pr
 
   const player = page.locator('.ao-tv-player-v2');
   await expect(player).toHaveAttribute('src', 'https://embedwave.cc/embed/tv/1399/1/2');
+  await expect(page.locator('.ao-tv-player-wrap')).toBeInViewport();
   await expect(player).toHaveAttribute('referrerpolicy', 'no-referrer');
   await expect(page.getByText('NOW PLAYING · EmbedWave')).toBeVisible();
 
