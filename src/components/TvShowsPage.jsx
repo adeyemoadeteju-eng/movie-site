@@ -345,6 +345,18 @@ useEffect(()=>{
    bingeApiTemplate:String(settingsDraft.bingeApiTemplate||'').trim()
   };
   if(next.provider==='bingeapi'&&!validBingeTemplate(next.bingeApiTemplate)){setSettingsMessage('Enter a valid HTTPS BingeAPI episode URL template with {tmdbId}, {season}, and {episode} placeholders.');return;}
+  const tvProviderChanged=next.provider!==settings.provider||(next.provider==='bingeapi'&&next.bingeApiTemplate!==settings.bingeApiTemplate);
+  const movieProviderChanged=next.movieProvider!==settings.movieProvider;
+  if(isDetail&&isPlaying&&detail&&tvProviderChanged){
+   const seconds=Math.max(0,Math.floor(Number(progress)||0));
+   setPlayerError(false);setTvBackupActive(false);
+   setTvPlayerUrl(buildPlayerUrl(next,detail,seasonNumber,episodeNumber,seconds));
+  }
+  if(isMovieDetail&&isMoviePlaying&&movieDetail&&movieProviderChanged){
+   const seconds=Math.max(0,Math.floor(Number(savedMovie?.progressSeconds)||0));
+   setMoviePlayerError(false);setMovieBackupActive(false);
+   setMoviePlayerUrl(buildMoviePlayerUrl(movieDetail,next.movieProvider,seconds));
+  }
   setSettings(next);setSettingsMessage('Playback settings saved on this device.');setSettingsOpen(false);
  };
  const addToLibrary=show=>{
