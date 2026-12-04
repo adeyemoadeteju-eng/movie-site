@@ -882,10 +882,14 @@ function isBrokenPlaybackEmbed(source){
  const key=(String(source?.provider||'')+' '+String(source?.name||'')).toLowerCase().replace(/[^a-z0-9]+/g,' ');
  return (key.includes('aniembed')||key.includes('animeembed'))&&source?.provider!=='aniembed-direct';
 }
+function isRemovedPlaybackSource(source){
+ const key=[source?.provider,source?.name,source?.server].filter(Boolean).join(' ').toLowerCase().replace(/[^a-z0-9]+/g,'');
+ return key.includes('nextstream')||key.includes('nexstream');
+}
 function rankPlaybackSources(primary,secondary,own){
  const unique=new Set();
  return [...(primary||[]),...(secondary||[]),...(Array.isArray(own)?own:own?[own]:[])]
-  .filter(source=>source?.url&&/^https:\/\//i.test(String(source.url))&&!isBrokenPlaybackEmbed(source))
+  .filter(source=>source?.url&&/^https:\/\//i.test(String(source.url))&&!isRemovedPlaybackSource(source)&&!isBrokenPlaybackEmbed(source))
   .map((source,index)=>({source:{...source,url:String(source.url).trim()},index}))
   .filter(({source})=>{
    if(unique.has(source.url))return false;

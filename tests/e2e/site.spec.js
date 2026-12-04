@@ -1061,6 +1061,8 @@ test('watch page prioritizes AniEmbed and keeps broken API embeds hidden', async
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ sources: [
       { name: 'AnimeEmbed', provider: 'animeembed', url: 'https://animeembed.com/embed/ani/4242/7?track=sub' },
+      { name: 'NextStream', provider: 'nextstream', url: 'https://nextstream.example.test/4242/7' },
+      { name: 'NexStream Mirror', provider: 'nexstream', url: 'https://nexstream.example.test/4242/7' },
       { name: 'AniEmbed', provider: 'aniembed', url: 'https://aniembed.se/e/4242/7?lang=sub' },
       { name: 'Vidy', provider: 'vidy', url: 'https://www.vidy.st/anime/4242/7?color=9b87ff' },
       { name: 'Aanikoto API', provider: 'anikoto-api', url: 'https://anikototv.to/embed/4242/7' },
@@ -1088,6 +1090,8 @@ test('watch page prioritizes AniEmbed and keeps broken API embeds hidden', async
   await expect(page.locator('.ao-player iframe')).toHaveCount(0);
   await expect(page.locator('.ao-server-grid button')).toHaveCount(6);
   await expect(page.locator('.ao-server-grid button').nth(0)).toContainText('AniEmbed');
+  await expect(page.locator('.ao-server-grid')).not.toContainText('NextStream');
+  await expect(page.locator('.ao-server-grid')).not.toContainText('NexStream');
   await expect(page.locator('.ao-server-grid button').nth(1)).toContainText('VidSrc');
   await expect(page.locator('.ao-server-grid button').nth(2)).toContainText('VidLink');
   await expect(page.locator('.ao-server-grid button').nth(3)).toContainText('2Embed');
