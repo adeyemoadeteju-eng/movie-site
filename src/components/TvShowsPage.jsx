@@ -21,9 +21,10 @@ function readMovies(){
 function readSettings(){
  try{
   const saved=JSON.parse(localStorage.getItem(SETTINGS_KEY)||'{}');
-  const provider=['embedwave','framextv','bingeapi'].includes(saved.provider)?saved.provider:'embedwave';
-  return {provider,bingeApiTemplate:typeof saved.bingeApiTemplate==='string'?saved.bingeApiTemplate:''};
- }catch{return {provider:'embedwave',bingeApiTemplate:''};}
+  const provider=['cinesrc','embedwave','framextv','bingeapi'].includes(saved.provider)?saved.provider:'cinesrc';
+  const movieProvider=['cinesrc','embedwave'].includes(saved.movieProvider)?saved.movieProvider:'cinesrc';
+  return {provider,movieProvider,bingeApiTemplate:typeof saved.bingeApiTemplate==='string'?saved.bingeApiTemplate:''};
+ }catch{return {provider:'cinesrc',movieProvider:'cinesrc',bingeApiTemplate:''};}
 }
 function image(path,size='w342'){return path?IMAGE_ROOT+size+path:'';}
 function year(date){return date?String(date).slice(0,4):'—';}
@@ -47,6 +48,11 @@ function validBingeTemplate(template){
 }
 function buildPlayerUrl(settings,detail,season,episode,seconds){
  if(!detail)return '';
+ if(settings.provider==='cinesrc'){
+  const params=new URLSearchParams({s:String(season),e:String(episode),autoplay:'true',muted:'false',back:'close'});
+  if(seconds>0){params.set('t',String(seconds));params.set('continueprompt','false');}
+  return 'https://cinesrc.st/embed/tv/'+encodeURIComponent(detail.id)+'?'+params.toString();
+ }
  if(settings.provider==='framextv'){
   const params=new URLSearchParams({autoplay:'1',muted:'0'});
   if(seconds>0)params.set('t',String(seconds));
@@ -59,6 +65,13 @@ function buildPlayerUrl(settings,detail,season,episode,seconds){
  if(!validBingeTemplate(template))return '';
  const rendered=template.replaceAll('{tmdbId}',encodeURIComponent(String(detail.id))).replaceAll('{season}',encodeURIComponent(String(season))).replaceAll('{episode}',encodeURIComponent(String(episode))).replaceAll('{progress}',encodeURIComponent(String(seconds)));
  try{const url=new URL(rendered);return url.protocol==='https:'?url.href:'';}catch{return '';}
+}
+function buildMoviePlayerUrl(movie,provider,seconds=0){
+ if(!movie)return '';
+ if(provider==='embedwave')return 'https://embedwave.cc/embed/movie/'+encodeURIComponent(movie.id);
+ const params=new URLSearchParams({autoplay:'true',muted:'false',back:'close'});
+ if(seconds>0){params.set('t',String(seconds));params.set('continueprompt','false');}
+ return 'https://cinesrc.st/embed/movie/'+encodeURIComponent(movie.id)+'?'+params.toString();
 }
 function TvRail({items,label,renderItem}){
  const railRef=useRef(null);
@@ -108,6 +121,10 @@ export default function TvShowsPage({Header,Footer}){
  const [movieDetailLoading,setMovieDetailLoading]=useState(false);
  const [movieDetailError,setMovieDetailError]=useState('');
  const [moviePlayerError,setMoviePlayerError]=useState(false);
+ const [movieBackupActive,setMovieBackupActive]=useState(false);
+ const [moviePlayerUrl,setMoviePlayerUrl]=useState('');
+ const [tvBackupActive,setTvBackupActive]=useState(false);
+ const [tvPlayerUrl,setTvPlayerUrl]=useState('');
  const [detailError,setDetailError]=useState('');
  const [seasonNumber,setSeasonNumber]=useState(1);
  const [seasonData,setSeasonData]=useState(null);
@@ -126,11 +143,12 @@ export default function TvShowsPage({Header,Footer}){
  const isMoviePlaying=searchParams.get('play')==='1';
  const savedShow=useMemo(()=>shows.find(show=>show.tmdbId===String(id||''))||null,[shows,id]);
  const savedMovie=useMemo(()=>movies.find(movie=>movie.tmdbId===String(movieId||''))||null,[movies,movieId]);
- const movieEmbedUrl=movieDetail?'https://embedwave.cc/embed/movie/'+encodeURIComponent(movieDetail.id):'';
+ const movieEmbedUrl=useMemo(()=>buildMoviePlayerUrl(movieDetail,settings.movieProvider,Number(savedMovie?.progressSeconds)||0),[movieDetail?.id,settings.movieProvider,savedMovie?.progressSeconds]);
  const featuredPool=trending.length?trending:popular;
  const featured=featuredPool.length?featuredPool[featuredIndex%featuredPool.length]:null;
- const providerReady=settings.provider==='framextv'||settings.provider==='embedwave'||validBingeTemplate(settings.bingeApiTemplate);
- const providerLabel=settings.provider==='bingeapi'?'BingeAPI':settings.provider==='embedwave'?'EmbedWave':'frameXTV';
+ const providerReady=['cinesrc','framextv','embedwave'].includes(settings.provider)||validBingeTemplate(settings.bingeApiTemplate);
+ const providerLabel=settings.provider==='bingeapi'?'BingeAPI':settings.provider==='embedwave'?'EmbedWave · Backup':settings.provider==='cinesrc'?'CineSrc':'frameXTV';
+ const movieProviderLabel=settings.movieProvider==='embedwave'?'EmbedWave · Backup':'CineSrc';
  const currentProgress=Math.max(0,Math.floor(Number(searchParams.get('progress'))||0));
  const embedUrl=useMemo(()=>buildPlayerUrl(settings,detail,seasonNumber,episodeNumber,currentProgress),[settings,detail,seasonNumber,episodeNumber,currentProgress]);
 
@@ -188,12 +206,37 @@ export default function TvShowsPage({Header,Footer}){
  useEffect(()=>{
   if(!isMovieDetail||!movieId)return;
   let active=true;
-  setMovieDetail(null);setMovieDetailError('');setMovieDetailLoading(true);setMoviePlayerError(false);
+  setMovieDetail(null);setMovieDetailError('');setMovieDetailLoading(true);setMoviePlayerError(false);setMovieBackupActive(false);setMoviePlayerUrl('');
   tvApi('movie/'+encodeURIComponent(movieId)).then(data=>{if(active)setMovieDetail(data);})
    .catch(error=>{if(active)setMovieDetailError(error.message||'Could not load this movie.');})
    .finally(()=>{if(active)setMovieDetailLoading(false);});
   return()=>{active=false;};
  },[movieId,isMovieDetail]);
+useEffect(()=>{
+ if(!isMovieDetail||!isMoviePlaying||!movieDetail||settings.movieProvider!=='cinesrc')return;
+ const onMovieMessage=event=>{
+  if(event.origin!=='https://cinesrc.st')return;
+  let payload=event.data;
+  if(typeof payload==='string'){try{payload=JSON.parse(payload);}catch{payload={type:payload};}}
+  if(!payload||typeof payload!=='object')return;
+  const kind=String(payload.type||'');
+  if(kind==='cinesrc:timeupdate'){
+   const seconds=Math.max(0,Math.floor(Number(payload.currentTime)||0));
+   if(seconds<=0)return;
+   setMovies(previous=>{
+    const saved={tmdbId:String(movieDetail.id),title:movieName(movieDetail),poster_path:movieDetail.poster_path||null,release_date:movieDetail.release_date||'',progressSeconds:seconds,updatedAt:Date.now()};
+    return [saved,...previous.filter(movie=>movie.tmdbId!==saved.tmdbId)];
+   });
+  }else if(kind==='cinesrc:error'&&!movieBackupActive){
+   setMoviePlayerError(true);setMovieBackupActive(true);
+   setMoviePlayerUrl(buildMoviePlayerUrl(movieDetail,'embedwave',0));
+  }else if(kind==='cinesrc:close'){
+   setMoviePlayerUrl('');setMovieBackupActive(false);setSearchParams({});
+  }
+ };
+ window.addEventListener('message',onMovieMessage);
+ return()=>window.removeEventListener('message',onMovieMessage);
+},[isMovieDetail,isMoviePlaying,movieDetail?.id,settings.movieProvider,movieBackupActive]);
 
  useEffect(()=>{
   if(!detail||!isDetail)return;
@@ -215,27 +258,57 @@ export default function TvShowsPage({Header,Footer}){
  },[detail?.id,seasonNumber,isDetail]);
 
  useEffect(()=>{
-  if(!isDetail||!isPlaying||!detail||settings.provider!=='framextv')return;
+  if(!isDetail||!isPlaying||!detail)return;
   const onPlayerMessage=event=>{
-   if(event.origin!=='https://framextv.fun')return;
    let payload=event.data;
    if(typeof payload==='string'){try{payload=JSON.parse(payload);}catch{payload={type:payload};}}
    if(!payload||typeof payload!=='object')return;
    const kind=String(payload.type||payload.event||payload.name||'');
-   if(kind!=='frameXTV:timeupdate'&&kind!=='timeupdate')return;
-   const seconds=Math.max(0,Math.floor(Number(payload.currentTime??payload.current_time??payload.time??payload.seconds??payload.data?.currentTime)||0));
-   if(!Number.isFinite(seconds)||seconds<=0)return;
-   setProgress(String(seconds));
-   if(Math.abs(seconds-lastProgressRef.current)<10)return;
-   lastProgressRef.current=seconds;
-   setShows(previous=>{
-    const saved={tmdbId:String(detail.id),title:detail.name||detail.original_name||'Untitled show',poster:image(detail.poster_path,'w342'),lastSeason:seasonNumber,lastEpisode:episodeNumber,progressSeconds:seconds,updatedAt:Date.now()};
-    return [saved,...previous.filter(show=>show.tmdbId!==saved.tmdbId)];
-   });
+   if(settings.provider==='framextv'&&event.origin==='https://framextv.fun'){
+    if(kind!=='frameXTV:timeupdate'&&kind!=='timeupdate')return;
+    const seconds=Math.max(0,Math.floor(Number(payload.currentTime??payload.current_time??payload.time??payload.seconds??payload.data?.currentTime)||0));
+    if(!Number.isFinite(seconds)||seconds<=0)return;
+    setProgress(String(seconds));
+    if(Math.abs(seconds-lastProgressRef.current)<10)return;
+    lastProgressRef.current=seconds;
+    setShows(previous=>{
+     const saved={tmdbId:String(detail.id),title:detail.name||detail.original_name||'Untitled show',poster:image(detail.poster_path,'w342'),lastSeason:seasonNumber,lastEpisode:episodeNumber,progressSeconds:seconds,updatedAt:Date.now()};
+     return [saved,...previous.filter(show=>show.tmdbId!==saved.tmdbId)];
+    });
+    return;
+   }
+   if(settings.provider!=='cinesrc'||event.origin!=='https://cinesrc.st')return;
+   if(kind==='cinesrc:timeupdate'){
+    const seconds=Math.max(0,Math.floor(Number(payload.currentTime)||0));
+    if(seconds<=0)return;
+    setProgress(String(seconds));
+    if(Math.abs(seconds-lastProgressRef.current)<10)return;
+    lastProgressRef.current=seconds;
+    setShows(previous=>{
+     const saved={tmdbId:String(detail.id),title:detail.name||detail.original_name||'Untitled show',poster:image(detail.poster_path,'w342'),lastSeason:seasonNumber,lastEpisode:episodeNumber,progressSeconds:seconds,updatedAt:Date.now()};
+     return [saved,...previous.filter(show=>show.tmdbId!==saved.tmdbId)];
+    });
+   }else if(kind==='cinesrc:nextepisode'){
+    const nextSeason=Math.max(1,Number(payload.season)||seasonNumber);
+    const nextEpisode=Math.max(1,Number(payload.episode)||0);
+    if(!nextEpisode)return;
+    setSeasonNumber(nextSeason);setEpisodeNumber(nextEpisode);setProgress('0');lastProgressRef.current=0;
+    setSearchParams({season:String(nextSeason),episode:String(nextEpisode),play:'1'});
+    if(payload.internalNavigation!==true){
+     setTvBackupActive(false);
+     setTvPlayerUrl(buildPlayerUrl(settings,detail,nextSeason,nextEpisode,0));
+    }
+   }else if(kind==='cinesrc:error'&&!tvBackupActive){
+    setPlayerError(true);setTvBackupActive(true);
+    setTvPlayerUrl(buildPlayerUrl({...settings,provider:'embedwave'},detail,seasonNumber,episodeNumber,0));
+   }else if(kind==='cinesrc:close'){
+    setTvPlayerUrl('');setTvBackupActive(false);
+    setSearchParams({season:String(seasonNumber),episode:String(episodeNumber)});
+   }
   };
   window.addEventListener('message',onPlayerMessage);
   return()=>window.removeEventListener('message',onPlayerMessage);
- },[isDetail,isPlaying,detail?.id,settings.provider,seasonNumber,episodeNumber]);
+ },[isDetail,isPlaying,detail?.id,settings.provider,settings.bingeApiTemplate,seasonNumber,episodeNumber,tvBackupActive]);
 
  useEffect(()=>{
   const term=query.trim();
@@ -266,9 +339,13 @@ export default function TvShowsPage({Header,Footer}){
  const scrollToCatalogue=()=>{if(catalogueRef.current)catalogueRef.current.scrollIntoView({behavior:reducedMotion()?'auto':'smooth',block:'start'});};
  const openSettings=()=>{setSettingsDraft(settings);setSettingsMessage('');setSettingsOpen(value=>!value);};
  const saveSettings=()=>{
-  const next={provider:['embedwave','bingeapi','framextv'].includes(settingsDraft.provider)?settingsDraft.provider:'embedwave',bingeApiTemplate:String(settingsDraft.bingeApiTemplate||'').trim()};
+  const next={
+   provider:['cinesrc','embedwave','bingeapi','framextv'].includes(settingsDraft.provider)?settingsDraft.provider:'cinesrc',
+   movieProvider:['cinesrc','embedwave'].includes(settingsDraft.movieProvider)?settingsDraft.movieProvider:'cinesrc',
+   bingeApiTemplate:String(settingsDraft.bingeApiTemplate||'').trim()
+  };
   if(next.provider==='bingeapi'&&!validBingeTemplate(next.bingeApiTemplate)){setSettingsMessage('Enter a valid HTTPS BingeAPI episode URL template with {tmdbId}, {season}, and {episode} placeholders.');return;}
-  setSettings(next);setSettingsMessage(next.provider+' settings saved on this device.');setSettingsOpen(false);
+  setSettings(next);setSettingsMessage('Playback settings saved on this device.');setSettingsOpen(false);
  };
  const addToLibrary=show=>{
   const entry={tmdbId:String(show.id),title:showName(show),poster:image(show.poster_path,'w342'),lastSeason:1,lastEpisode:0,progressSeconds:0,updatedAt:Date.now()};
@@ -282,17 +359,23 @@ export default function TvShowsPage({Header,Footer}){
   setFormMessage(entry.title+' was added to My Movies.');
  };
  const removeMovie=movieIdToRemove=>setMovies(previous=>previous.filter(movie=>movie.tmdbId!==String(movieIdToRemove)));
- const playMovie=()=>{if(!movieDetail||!movieEmbedUrl)return;setMoviePlayerError(false);setSearchParams({play:'1'});};
+ const playMovie=()=>{
+  if(!movieDetail||!movieEmbedUrl)return;
+  setMoviePlayerError(false);setMovieBackupActive(false);setMoviePlayerUrl(movieEmbedUrl);
+  const saved={tmdbId:String(movieDetail.id),title:movieName(movieDetail),poster_path:movieDetail.poster_path||null,release_date:movieDetail.release_date||'',progressSeconds:Number(savedMovie?.progressSeconds)||0,updatedAt:Date.now()};
+  setMovies(previous=>[saved,...previous.filter(movie=>movie.tmdbId!==saved.tmdbId)]);
+  setSearchParams({play:'1'});
+ };
  const saveEpisodePosition=()=>{
   if(!detail)return;
   const entry={tmdbId:String(detail.id),title:detail.name||detail.original_name||'Untitled show',poster:image(detail.poster_path,'w342'),lastSeason:seasonNumber,lastEpisode:episodeNumber,progressSeconds:Math.max(0,Math.floor(Number(progress)||0)),updatedAt:Date.now()};
   setShows(previous=>[entry,...previous.filter(show=>show.tmdbId!==entry.tmdbId)]);
  };
- const chooseEpisode=number=>{setEpisodeNumber(number);setProgress('0');lastProgressRef.current=0;setPlayerError(false);setSearchParams({season:String(seasonNumber),episode:String(number)});};
- const chooseSeason=number=>{setSeasonNumber(Number(number));setProgress('0');lastProgressRef.current=0;setPlayerError(false);setSearchParams({season:String(number),episode:'1'});};
+ const chooseEpisode=number=>{setEpisodeNumber(number);setProgress('0');lastProgressRef.current=0;setPlayerError(false);setTvPlayerUrl('');setTvBackupActive(false);setSearchParams({season:String(seasonNumber),episode:String(number)});};
+ const chooseSeason=number=>{setSeasonNumber(Number(number));setProgress('0');lastProgressRef.current=0;setPlayerError(false);setTvPlayerUrl('');setTvBackupActive(false);setSearchParams({season:String(number),episode:'1'});};
  const playEpisode=()=>{
   if(!detail||!providerReady||!embedUrl)return;
-  saveEpisodePosition();setPlayerError(false);
+  saveEpisodePosition();setPlayerError(false);setTvBackupActive(false);setTvPlayerUrl(embedUrl);
   const params={season:String(seasonNumber),episode:String(episodeNumber),play:'1'};
   const seconds=Math.max(0,Math.floor(Number(progress)||0));if(seconds>0)params.progress=String(seconds);
   setSearchParams(params);
@@ -304,9 +387,12 @@ export default function TvShowsPage({Header,Footer}){
  };
 
  const settingsPanel=settingsOpen&&<section className="ao-tv-settings-v2" aria-label="TV player settings">
-  <div className="ao-tv-settings-intro"><b>Playback settings</b><p>Choose the player used for TV episodes. Movies use EmbedWave automatically. Your choice is saved on this device and does not change Anime playback.</p></div>
-  <label>Provider<select aria-label="TV playback provider" value={settingsDraft.provider} onChange={event=>setSettingsDraft(value=>({...value,provider:event.target.value}))}><option value="embedwave">EmbedWave · Recommended</option><option value="framextv">frameXTV</option><option value="bingeapi">BingeAPI</option></select></label>
-  {settingsDraft.provider==='embedwave'&&<p className="ao-tv-inline-note">EmbedWave uses TMDB episode URLs. Playback resumes from the selected episode, but its documented embed URL does not include a timestamp parameter.</p>}
+  <div className="ao-tv-settings-intro"><b>Playback settings</b><p>CineSrc is the main player for TV and movies. EmbedWave is kept as a backup. These settings do not change Anime playback.</p></div>
+  <label>TV playback provider<select aria-label="TV playback provider" value={settingsDraft.provider} onChange={event=>setSettingsDraft(value=>({...value,provider:event.target.value}))}><option value="cinesrc">CineSrc · Recommended</option><option value="embedwave">EmbedWave · Backup</option><option value="framextv">frameXTV</option><option value="bingeapi">BingeAPI</option></select></label>
+  {settingsDraft.provider==='cinesrc'&&<p className="ao-tv-inline-note">CineSrc is the primary TV player. If it reports a playback error, AniOrbit automatically switches to EmbedWave for this session.</p>}
+  {settingsDraft.provider==='embedwave'&&<p className="ao-tv-inline-note">EmbedWave is the backup TV player. It uses the selected TMDB show, season and episode.</p>}
+  <label>Movie playback provider<select aria-label="Movie playback provider" value={settingsDraft.movieProvider} onChange={event=>setSettingsDraft(value=>({...value,movieProvider:event.target.value}))}><option value="cinesrc">CineSrc · Recommended</option><option value="embedwave">EmbedWave · Backup</option></select></label>
+  {settingsDraft.movieProvider==='cinesrc'&&<p className="ao-tv-inline-note">CineSrc is the primary movie player. If it reports a playback error, AniOrbit automatically switches to EmbedWave for this session.</p>}
   {settingsDraft.provider==='bingeapi'&&<label className="ao-tv-template-field">BingeAPI episode URL template<input type="url" autoComplete="url" spellCheck="false" placeholder="https://your-api.example/embed/{tmdbId}/{season}/{episode}" value={settingsDraft.bingeApiTemplate} onChange={event=>setSettingsDraft(value=>({...value,bingeApiTemplate:event.target.value}))}/><small>Use {'{tmdbId}'} for the show ID, {'{season}'} for the season, {'{episode}'} for the episode, and optionally {'{progress}'} for the start time. HTTPS is required.</small></label>}
   <div className="ao-tv-settings-actions"><button type="button" className="ao-tv-action-primary" onClick={saveSettings}>Save settings</button><button type="button" className="ao-tv-action-quiet" onClick={()=>setSettingsOpen(false)}>Cancel</button></div>
   {settingsMessage&&<p className="ao-tv-form-message" role="status">{settingsMessage}</p>}
@@ -316,15 +402,16 @@ export default function TvShowsPage({Header,Footer}){
   const inMovieLibrary=Boolean(savedMovie);
   const movieGenreText=(movieDetail?.genres||[]).slice(0,3).map(genre=>genre.name).join(' · ');
   return <>{Header&&<Header showSearch={false}/>}<main className="ao-main ao-tv-page ao-tv-detail-page ao-tv-movie-detail-page">
+   {settingsPanel}
    {movieDetailLoading?<div className="ao-tv-state"><span className="ao-tv-eyebrow">ANIORBIT MOVIES</span><h2>Loading movie…</h2></div>:movieDetailError||!movieDetail?<div className="ao-tv-state"><h1>Couldn't load this movie</h1><p>{movieDetailError||'The movie may not exist.'}</p><Link className="ao-tv-action-primary" to="/tv">Back to TV Shows & Movies</Link></div>:<>
     <section className="ao-tv-detail-banner" style={movieDetail.backdrop_path?{backgroundImage:'linear-gradient(90deg,rgba(10,11,13,.97) 0%,rgba(10,11,13,.83) 48%,rgba(10,11,13,.38) 100%),url("'+image(movieDetail.backdrop_path,'w1280')+'")'}:{}}>
      <div className="ao-tv-detail-poster">{movieDetail.poster_path?<img src={image(movieDetail.poster_path,'w500')} alt={movieName(movieDetail)+' poster'} fetchPriority="high"/>:<span>FILM</span>}</div>
-     <div className="ao-tv-detail-copy"><span className="ao-tv-eyebrow">MOVIE · {year(movieDetail.release_date)}</span><h1>{movieName(movieDetail)}</h1>{movieDetail.tagline&&<p className="ao-tv-tagline">{movieDetail.tagline}</p>}<div className="ao-tv-meta"><span>★ {rating(movieDetail.vote_average)}</span>{movieDetail.runtime>0&&<span>{movieDetail.runtime} min</span>}{movieGenreText&&<span>{movieGenreText}</span>}<span>{movieDetail.status||'Movie'}</span></div><p className="ao-tv-overview">{movieDetail.overview||'No description is available for this movie yet.'}</p><div className="ao-tv-detail-actions"><button type="button" className="ao-tv-action-primary" onClick={()=>inMovieLibrary?removeMovie(movieDetail.id):addMovieToLibrary(movieDetail)}>{inMovieLibrary?'Remove from My Movies':'+ Add to My Movies'}</button><span className="ao-tv-action-quiet" aria-label="Movie player">EmbedWave · Movie player</span><Link className="ao-tv-action-link" to="/tv">Back to TV Shows & Movies</Link></div></div>
+     <div className="ao-tv-detail-copy"><span className="ao-tv-eyebrow">MOVIE · {year(movieDetail.release_date)}</span><h1>{movieName(movieDetail)}</h1>{movieDetail.tagline&&<p className="ao-tv-tagline">{movieDetail.tagline}</p>}<div className="ao-tv-meta"><span>★ {rating(movieDetail.vote_average)}</span>{movieDetail.runtime>0&&<span>{movieDetail.runtime} min</span>}{movieGenreText&&<span>{movieGenreText}</span>}<span>{movieDetail.status||'Movie'}</span></div><p className="ao-tv-overview">{movieDetail.overview||'No description is available for this movie yet.'}</p><div className="ao-tv-detail-actions"><button type="button" className="ao-tv-action-primary" onClick={()=>inMovieLibrary?removeMovie(movieDetail.id):addMovieToLibrary(movieDetail)}>{inMovieLibrary?'Remove from My Movies':'+ Add to My Movies'}</button><button type="button" className="ao-tv-action-quiet" onClick={openSettings}>Movie player · {movieProviderLabel}</button><Link className="ao-tv-action-link" to="/tv">Back to TV Shows & Movies</Link></div></div>
     </section>
     <section className="ao-tv-watch-section" aria-labelledby="ao-tv-movie-heading">
-     <div className="ao-tv-section-heading"><div><span className="ao-tv-eyebrow">MOVIE PLAYER</span><h2 id="ao-tv-movie-heading">Ready to watch?</h2></div><span>EmbedWave</span></div>
-     <div className="ao-tv-episode-toolbar"><button type="button" className="ao-tv-action-primary" onClick={playMovie}>Play movie</button><span className="ao-tv-inline-note">Opens the EmbedWave movie player for this exact TMDB movie ID.</span></div>
-     {isMoviePlaying&&movieEmbedUrl&&<div ref={moviePlayerRef} className="ao-tv-player-wrap"><div className="ao-tv-player-heading"><div><span className="ao-tv-eyebrow">NOW PLAYING · EMBEDWAVE</span><h2>{movieName(movieDetail)}</h2></div><button type="button" className="ao-tv-action-quiet" onClick={()=>setSearchParams({})}>Close player</button></div>{moviePlayerError&&<p className="ao-tv-inline-note" role="alert">The movie player could not be loaded. Try again or return to the catalogue.</p>}<iframe key={movieEmbedUrl} className="ao-tv-player-v2" src={movieEmbedUrl} title={movieName(movieDetail)+' movie player'} allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowFullScreen referrerPolicy="no-referrer" onError={()=>setMoviePlayerError(true)}/><p className="ao-tv-inline-note">Movie playback is provided by EmbedWave. Provider availability may vary by title.</p></div>}
+     <div className="ao-tv-section-heading"><div><span className="ao-tv-eyebrow">MOVIE PLAYER</span><h2 id="ao-tv-movie-heading">Ready to watch?</h2></div><span>{movieBackupActive?'EmbedWave · Backup':movieProviderLabel}</span></div>
+     <div className="ao-tv-episode-toolbar"><button type="button" className="ao-tv-action-primary" onClick={playMovie}>Play movie</button><span className="ao-tv-inline-note">Opens this TMDB movie in {movieProviderLabel}.</span></div>
+     {isMoviePlaying&&movieEmbedUrl&&<div ref={moviePlayerRef} className="ao-tv-player-wrap"><div className="ao-tv-player-heading"><div><span className="ao-tv-eyebrow">NOW PLAYING · {movieBackupActive?'EMBEDWAVE · BACKUP':'CINESRC'}</span><h2>{movieName(movieDetail)}</h2></div><button type="button" className="ao-tv-action-quiet" onClick={()=>{setMoviePlayerUrl('');setMovieBackupActive(false);setSearchParams({});}}>Close player</button></div>{moviePlayerError&&<p className="ao-tv-inline-note" role="alert">CineSrc reported a playback issue; AniOrbit is trying the EmbedWave backup.</p>}<iframe key={moviePlayerUrl||movieEmbedUrl} className="ao-tv-player-v2" src={moviePlayerUrl||movieEmbedUrl} title={movieName(movieDetail)+' movie player'} allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowFullScreen referrerPolicy={movieBackupActive||settings.movieProvider==='embedwave'?'no-referrer':'strict-origin-when-cross-origin'} onError={()=>{setMoviePlayerError(true);if(settings.movieProvider==='cinesrc'&&!movieBackupActive){setMovieBackupActive(true);setMoviePlayerUrl(buildMoviePlayerUrl(movieDetail,'embedwave',0));}}}/><p className="ao-tv-inline-note">Movie playback is provided by {movieBackupActive?'EmbedWave backup':movieProviderLabel}. Availability may vary by title.</p></div>}
     </section>
    </>}
   </main>{Footer&&<Footer/>}</>;
@@ -353,7 +440,7 @@ export default function TvShowsPage({Header,Footer}){
      {seasonLoading&&<p className="ao-tv-inline-note" role="status">Loading episodes…</p>}
      {selectedEpisode&&<p className="ao-tv-selected-episode"><b>Selected:</b> Episode {selectedEpisode.episode_number} · {selectedEpisode.name||'Untitled episode'}{selectedEpisode.runtime?' · '+selectedEpisode.runtime+' min':''}</p>}
      {seasonData?.episodes?.length>0&&<div className="ao-tv-episode-list">{seasonData.episodes.map(episode=><button type="button" key={episode.id} className={'ao-tv-episode-row-v2'+(episodeNumber===episode.episode_number?' is-selected':'')} onClick={()=>chooseEpisode(Number(episode.episode_number))}><span className="ao-tv-episode-art">{episode.still_path?<img src={image(episode.still_path,'w300')} alt="" loading="lazy" decoding="async"/>:<span>▶</span>}</span><span className="ao-tv-episode-copy"><b>{episode.episode_number}. {episode.name||'Episode '+episode.episode_number}</b><small>{episode.air_date||'Air date unknown'}{episode.runtime?' · '+episode.runtime+' min':''}</small><small>{episode.overview||'No episode description available.'}</small></span><span className="ao-tv-episode-arrow">›</span></button>)}</div>}
-     {isPlaying&&embedUrl&&<div ref={playerRef} className="ao-tv-player-wrap"><div className="ao-tv-player-heading"><div><span className="ao-tv-eyebrow">NOW PLAYING · {providerLabel}</span><h2>{detail.name} · S{seasonNumber} E{episodeNumber}</h2></div><button type="button" className="ao-tv-action-quiet" onClick={()=>setSearchParams({season:String(seasonNumber),episode:String(episodeNumber)})}>Close player</button></div>{playerError&&<p className="ao-tv-inline-note" role="alert">The player could not be loaded. Check the selected provider or switch providers in Player settings.</p>}<iframe key={embedUrl} className="ao-tv-player-v2" src={embedUrl} title={detail.name+' season '+seasonNumber+' episode '+episodeNumber} allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowFullScreen referrerPolicy={settings.provider==='embedwave'?'no-referrer':'strict-origin-when-cross-origin'} onError={()=>setPlayerError(true)}/><p className="ao-tv-inline-note">Playback is provided by {providerLabel}. Provider availability may vary by title.</p></div>}
+     {isPlaying&&embedUrl&&<div ref={playerRef} className="ao-tv-player-wrap"><div className="ao-tv-player-heading"><div><span className="ao-tv-eyebrow">NOW PLAYING · {providerLabel}</span><h2>{detail.name} · S{seasonNumber} E{episodeNumber}</h2></div><button type="button" className="ao-tv-action-quiet" onClick={()=>{setTvPlayerUrl('');setTvBackupActive(false);setSearchParams({season:String(seasonNumber),episode:String(episodeNumber)});}}>Close player</button></div>{playerError&&<p className="ao-tv-inline-note" role="alert">CineSrc reported a playback issue; AniOrbit is trying the EmbedWave backup.</p>}<iframe key={tvPlayerUrl||embedUrl} className="ao-tv-player-v2" src={tvPlayerUrl||embedUrl} title={detail.name+' season '+seasonNumber+' episode '+episodeNumber} allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowFullScreen referrerPolicy={tvBackupActive||settings.provider==='embedwave'?'no-referrer':'strict-origin-when-cross-origin'} onError={()=>{setPlayerError(true);if(settings.provider==='cinesrc'&&!tvBackupActive){setTvBackupActive(true);setTvPlayerUrl(buildPlayerUrl({...settings,provider:'embedwave'},detail,seasonNumber,episodeNumber,0));}}}/><p className="ao-tv-inline-note">Playback is provided by {tvBackupActive?'EmbedWave backup':providerLabel}. Provider availability may vary by title.</p></div>}
     </section>
    </>}
   </main>{Footer&&<Footer/>}</>;
