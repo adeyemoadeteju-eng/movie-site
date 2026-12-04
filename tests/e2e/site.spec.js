@@ -98,7 +98,7 @@ test('Surprise Me selects a random anime from the full catalogue, not the homepa
   expect(requestedPages).toContain(21);
 });
 
-test('TMDB TV catalogue search, episode guide and EmbedWave/frameXTV/BingeAPI providers work together', async ({ page }) => {
+test('TMDB TV catalogue uses CineSrc first, tracks progress and falls back to EmbedWave', async ({ page }) => {
   await page.route('**/api/tv/**', async route => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace(/^\/api\/tv\//, '');
@@ -121,8 +121,11 @@ test('TMDB TV catalogue search, episode guide and EmbedWave/frameXTV/BingeAPI pr
   await page.route('https://bingeapi.example.test/embed/**', route => route.fulfill({
     status: 200, contentType: 'text/html', body: '<!doctype html><title>BingeAPI mock</title>'
   }));
+  await page.route('https://cinesrc.st/embed/tv/**', route => route.fulfill({
+    status: 200, contentType: 'text/html', body: '<!doctype html><title>CineSrc mock</title>'
+  }));
   await page.route('https://embedwave.cc/embed/tv/**', route => route.fulfill({
-    status: 200, contentType: 'text/html', body: '<!doctype html><title>EmbedWave mock</title>'
+    status: 200, contentType: 'text/html', body: '<!doctype html><title>EmbedWave backup mock</title>'
   }));
 
   await page.goto(pagePath + '#/tv');
@@ -140,12 +143,40 @@ test('TMDB TV catalogue search, episode guide and EmbedWave/frameXTV/BingeAPI pr
   await page.getByRole('button', { name: 'Play episode' }).click();
 
   const player = page.locator('.ao-tv-player-v2');
-  await expect(player).toHaveAttribute('src', 'https://embedwave.cc/embed/tv/1399/1/2');
+  const cineSrcEpisodeTwo='https://cinesrc.st/embed/tv/1399?s=1&e=2&autoplay=true&muted=false&back=close';
+  await expect(player).toHaveAttribute('src', cineSrcEpisodeTwo);
   await expect(page.locator('.ao-tv-player-wrap')).toBeInViewport();
-  await expect(player).toHaveAttribute('referrerpolicy', 'no-referrer');
-  await expect(page.getByText('NOW PLAYING · EmbedWave')).toBeVisible();
+  await expect(player).toHaveAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+  await expect(page.getByText('NOW PLAYING · CINESRC')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Player · EmbedWave' }).click();
+  await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', {
+    origin: 'https://cinesrc.st',
+    data: { type: 'cinesrc:timeupdate', currentTime: 53, duration: 1200 }
+  })));
+  await expect.poll(async () => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('aniorbit-owned-tv-shows-v1') || '[]')[0]?.progressSeconds
+  )).toBe(53);
+
+  await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', {
+    origin: 'https://cinesrc.st',
+    data: { type: 'cinesrc:nextepisode', season: 1, episode: 1, internalNavigation: true, source: 'auto' }
+  })));
+  await expect(player).toHaveAttribute('src', cineSrcEpisodeTwo);
+  await expect(page.getByRole('heading', { name: 'Example Test Series · S1 E1' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Close player' }).click();
+  await page.locator('.ao-tv-episode-toolbar label').nth(1).locator('select').selectOption('2');
+  await page.getByRole('button', { name: 'Play episode' }).click();
+  await expect(player).toHaveAttribute('src', cineSrcEpisodeTwo);
+
+  await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', {
+    origin: 'https://cinesrc.st',
+    data: { type: 'cinesrc:error', error: 'mock source failure' }
+  })));
+  await expect(player).toHaveAttribute('src', 'https://embedwave.cc/embed/tv/1399/1/2');
+  await expect(page.getByText('NOW PLAYING · EMBEDWAVE · BACKUP')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Player · CineSrc' }).click();
   await page.getByLabel('TV playback provider').selectOption('framextv');
   await page.getByRole('button', { name: 'Save settings' }).click();
   await page.getByLabel('Start at (seconds)').fill('95');
@@ -169,16 +200,16 @@ test('TMDB TV catalogue search, episode guide and EmbedWave/frameXTV/BingeAPI pr
   await expect(player).toHaveAttribute('src', 'https://bingeapi.example.test/embed/1399/1/2?t=95');
 
   await page.getByRole('button', { name: 'Player · BingeAPI' }).click();
-  await page.getByLabel('TV playback provider').selectOption('embedwave');
+  await page.getByLabel('TV playback provider').selectOption('cinesrc');
   await page.getByRole('button', { name: 'Save settings' }).click();
-  await expect(player).toHaveAttribute('src', 'https://embedwave.cc/embed/tv/1399/1/2');
-  await expect(player).toHaveAttribute('referrerpolicy', 'no-referrer');
-  await expect(page.getByText('NOW PLAYING · EmbedWave')).toBeVisible();
+  await expect(player).toHaveAttribute('src', cineSrcEpisodeTwo);
+  await expect(player).toHaveAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+  await expect(page.getByText('NOW PLAYING · CINESRC')).toBeVisible();
   await expect(page.getByText('NexStream', { exact: false })).toHaveCount(0);
   await page.getByRole('button', { name: 'Remove from My TV Shows' }).click();
   await expect.poll(async () => page.evaluate(() => JSON.parse(localStorage.getItem('aniorbit-owned-tv-shows-v1') || '[]').length)).toBe(0);
 });
-test('movies appear in TV Shows and play with the EmbedWave movie route', async ({ page }) => {
+test('movies use CineSrc first, save playback progress and keep EmbedWave as backup', async ({ page }) => {
   await page.route('**/api/tv/**', async route => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace(/^\/api\/tv\//, '');
@@ -191,8 +222,11 @@ test('movies appear in TV Shows and play with the EmbedWave movie route', async 
     else return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'Not found' }) });
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
+  await page.route('https://cinesrc.st/embed/movie/**', route => route.fulfill({
+    status: 200, contentType: 'text/html', body: '<!doctype html><title>CineSrc movie mock</title>'
+  }));
   await page.route('https://embedwave.cc/embed/movie/**', route => route.fulfill({
-    status: 200, contentType: 'text/html', body: '<!doctype html><title>EmbedWave movie mock</title>'
+    status: 200, contentType: 'text/html', body: '<!doctype html><title>EmbedWave movie backup mock</title>'
   }));
 
   await page.goto(pagePath + '#/tv');
@@ -200,16 +234,37 @@ test('movies appear in TV Shows and play with the EmbedWave movie route', async 
   await page.getByRole('link', { name: /Example Test Movie/ }).click();
   await expect(page.getByRole('heading', { name: 'Example Test Movie' })).toBeVisible();
   await expect(page.getByText('A movie for the playback test.')).toBeVisible();
+  await page.getByRole('button', { name: /Add to My Movies/ }).click();
+  await expect(page.getByRole('button', { name: /Remove from My Movies/ })).toBeVisible();
   await page.getByRole('button', { name: 'Play movie' }).click();
 
   const player = page.locator('.ao-tv-player-v2');
-  await expect(player).toHaveAttribute('src', 'https://embedwave.cc/embed/movie/550');
+  await expect(player).toHaveAttribute('src', 'https://cinesrc.st/embed/movie/550?autoplay=true&muted=false&back=close');
   await expect(page.locator('.ao-tv-player-wrap')).toBeInViewport();
-  await expect(player).toHaveAttribute('referrerpolicy', 'no-referrer');
-  await expect(page.getByText('NOW PLAYING · EMBEDWAVE')).toBeVisible();
+  await expect(player).toHaveAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+  await expect(page.getByText('NOW PLAYING · CINESRC')).toBeVisible();
 
-  await page.getByRole('button', { name: /Add to My Movies/ }).click();
-  await expect(page.getByRole('button', { name: /Remove from My Movies/ })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', {
+    origin: 'https://cinesrc.st',
+    data: { type: 'cinesrc:timeupdate', currentTime: 67, duration: 7200 }
+  })));
+  await expect.poll(async () => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('aniorbit-owned-tv-movies-v1') || '[]')[0]?.progressSeconds
+  )).toBe(67);
+
+  await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', {
+    origin: 'https://cinesrc.st',
+    data: { type: 'cinesrc:error', error: 'mock source failure' }
+  })));
+  await expect(player).toHaveAttribute('src', 'https://embedwave.cc/embed/movie/550');
+  await expect(page.getByText('NOW PLAYING · EMBEDWAVE · BACKUP')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Close player' }).click();
+  await page.getByRole('button', { name: 'Movie player · CineSrc' }).click();
+  await page.getByLabel('Movie playback provider').selectOption('embedwave');
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await page.getByRole('button', { name: 'Play movie' }).click();
+  await expect(player).toHaveAttribute('src', 'https://embedwave.cc/embed/movie/550');
 });
 
 test('ani.pm is checked before alternatives and becomes the default source', async ({ page }) => {
