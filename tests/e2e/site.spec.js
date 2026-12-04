@@ -98,7 +98,7 @@ test('Surprise Me selects a random anime from the full catalogue, not the homepa
   expect(requestedPages).toContain(21);
 });
 
-test('TMDB TV catalogue search, episode guide and frameXTV/BingeAPI providers work together', async ({ page }) => {
+test('TMDB TV catalogue search, episode guide and EmbedWave/frameXTV/BingeAPI providers work together', async ({ page }) => {
   await page.route('**/api/tv/**', async route => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace(/^\/api\/tv\//, '');
@@ -118,6 +118,9 @@ test('TMDB TV catalogue search, episode guide and frameXTV/BingeAPI providers wo
   await page.route('https://bingeapi.example.test/embed/**', route => route.fulfill({
     status: 200, contentType: 'text/html', body: '<!doctype html><title>BingeAPI mock</title>'
   }));
+  await page.route('https://embedwave.cc/embed/tv/**', route => route.fulfill({
+    status: 200, contentType: 'text/html', body: '<!doctype html><title>EmbedWave mock</title>'
+  }));
 
   await page.goto(pagePath + '#/tv');
   await expect(page.getByRole('heading', { name: 'Example Test Series' })).toBeVisible();
@@ -130,11 +133,20 @@ test('TMDB TV catalogue search, episode guide and frameXTV/BingeAPI providers wo
   await expect(page.getByRole('heading', { name: 'Example Test Series' })).toBeVisible();
   await expect(page.getByText('A test series.')).toBeVisible();
   await expect(page.getByRole('button', { name: /Add to My TV Shows/ })).toBeVisible();
-  await page.getByLabel('Episode').selectOption('2');
-  await page.getByLabel('Start at (seconds)').fill('95');
+  await page.locator('.ao-tv-episode-toolbar label').nth(1).locator('select').selectOption('2');
   await page.getByRole('button', { name: 'Play episode' }).click();
 
-  await expect(page.locator('.ao-tv-player-v2')).toHaveAttribute(
+  const player = page.locator('.ao-tv-player-v2');
+  await expect(player).toHaveAttribute('src', 'https://embedwave.cc/embed/tv/1399/1/2');
+  await expect(player).toHaveAttribute('referrerpolicy', 'no-referrer');
+  await expect(page.getByText('NOW PLAYING · EmbedWave')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Player · EmbedWave' }).click();
+  await page.getByLabel('TV playback provider').selectOption('framextv');
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await page.getByLabel('Start at (seconds)').fill('95');
+  await page.getByRole('button', { name: 'Play episode' }).click();
+  await expect(player).toHaveAttribute(
     'src',
     'https://framextv.fun/embed/1399/1/2?autoplay=1&muted=0&t=95'
   );
@@ -145,19 +157,23 @@ test('TMDB TV catalogue search, episode guide and frameXTV/BingeAPI providers wo
   await expect.poll(async () => page.evaluate(() =>
     JSON.parse(localStorage.getItem('aniorbit-owned-tv-shows-v1') || '[]')[0]?.progressSeconds
   )).toBe(123);
+
   await page.getByRole('button', { name: 'Player · frameXTV' }).click();
   await page.getByLabel('TV playback provider').selectOption('bingeapi');
   await page.getByLabel('BingeAPI episode URL template').fill('https://bingeapi.example.test/embed/{tmdbId}/{season}/{episode}?t={progress}');
   await page.getByRole('button', { name: 'Save settings' }).click();
-  await expect(page.locator('.ao-tv-player-v2')).toHaveAttribute(
-    'src',
-    'https://bingeapi.example.test/embed/1399/1/2?t=95'
-  );
+  await expect(player).toHaveAttribute('src', 'https://bingeapi.example.test/embed/1399/1/2?t=95');
+
+  await page.getByRole('button', { name: 'Player · BingeAPI' }).click();
+  await page.getByLabel('TV playback provider').selectOption('embedwave');
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await expect(player).toHaveAttribute('src', 'https://embedwave.cc/embed/tv/1399/1/2');
+  await expect(player).toHaveAttribute('referrerpolicy', 'no-referrer');
+  await expect(page.getByText('NOW PLAYING · EmbedWave')).toBeVisible();
   await expect(page.getByText('NexStream', { exact: false })).toHaveCount(0);
   await page.getByRole('button', { name: 'Remove from My TV Shows' }).click();
   await expect.poll(async () => page.evaluate(() => JSON.parse(localStorage.getItem('aniorbit-owned-tv-shows-v1') || '[]').length)).toBe(0);
 });
-
 test('ani.pm is checked before alternatives and becomes the default source', async ({ page }) => {
   await page.route('**/anime/info/8126', route => route.fulfill({
     status: 200, contentType: 'application/json',
