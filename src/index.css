@@ -2313,3 +2313,154 @@ body{background:#101113}
   #root:has(.ao-sidebar) .ao-hero{height:245px}
   #root:has(.ao-sidebar) .ao-hero-content{width:82%;padding:18px}
 }
+
+
+/* TV Shows refresh: banner-first browsing, flat poster rails, and tidy episode controls. */
+#root:has(.ao-sidebar) .ao-tv-home-page,#root:has(.ao-sidebar) .ao-tv-detail-page{width:min(1320px,calc(100% - 64px));margin:0 auto;padding:84px 0 70px}
+.ao-tv-featured{position:relative;isolation:isolate;display:flex;align-items:flex-end;min-height:clamp(330px,36vw,455px);margin:0 0 27px;padding:clamp(28px,4vw,55px);overflow:hidden;background-color:#1a1c1f;background-size:cover;background-position:center 35%;border:1px solid #2c2e30;border-radius:2px}
+.ao-tv-featured:before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(0deg,rgba(9,10,11,.72),transparent 70%);pointer-events:none}
+.ao-tv-featured-copy{width:min(650px,78%);position:relative}
+.ao-tv-eyebrow{display:block;color:#aaaead;font-size:9px;font-weight:650;letter-spacing:.13em;text-transform:uppercase}
+.ao-tv-featured h1{margin:11px 0 10px;color:#f0f0ee;font:650 clamp(32px,4.2vw,52px)/1.04 Manrope,'DM Sans',sans-serif;letter-spacing:-1.7px}
+.ao-tv-meta{display:flex;align-items:center;flex-wrap:wrap;gap:10px;color:#c1c3c1;font-size:11px}
+.ao-tv-featured p{max-width:590px;margin:14px 0 20px;color:#d0d1cf;font-size:13px;line-height:1.7;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.ao-tv-featured-actions,.ao-tv-detail-actions{display:flex;align-items:center;flex-wrap:wrap;gap:11px}
+.ao-tv-action-primary,.ao-tv-action-quiet,.ao-tv-tool-button{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0 15px;border:1px solid #55585b;border-radius:2px;background:#e1e2df;color:#161718;font:650 11px 'DM Sans',sans-serif;cursor:pointer;text-decoration:none;transition:background .16s,border-color .16s,color .16s}
+.ao-tv-action-primary:hover{background:#fff}
+.ao-tv-action-quiet,.ao-tv-tool-button{background:transparent;color:#dedfdd}
+.ao-tv-action-quiet:hover,.ao-tv-tool-button:hover{background:#202224;border-color:#85888b}
+.ao-tv-action-link{display:inline-flex;align-items:center;min-height:34px;padding:0 3px;border:0;background:transparent;color:#dedfdd;font-size:11px;font-weight:550;text-decoration:underline;text-underline-offset:4px;cursor:pointer}
+.ao-tv-action-link:hover{color:#fff}
+.ao-tv-featured-index{position:absolute;right:26px;bottom:24px;display:flex;align-items:center;gap:9px;color:#aaaead;font-size:10px;font-variant-numeric:tabular-nums}
+.ao-tv-featured-index span{color:#f0f0ee;font-size:17px}
+.ao-tv-featured-index i{width:34px;height:1px;background:#75787a}
+.ao-tv-tools-row{display:flex;align-items:center;gap:12px;margin:0 0 27px}
+.ao-tv-searchbox{display:flex;align-items:center;gap:10px;width:min(480px,100%);height:42px;padding:0 12px;border:1px solid #353739;border-radius:2px;background:#17191b;color:#aeb0b0}
+.ao-tv-searchbox>span{font-size:20px;line-height:1}
+.ao-tv-searchbox input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:#eee;font:500 12px 'DM Sans',sans-serif}
+.ao-tv-searchbox input::placeholder{color:#777a7d}
+.ao-tv-searchbox button{border:0;background:transparent;color:#b9bcba;font-size:19px;cursor:pointer}
+.ao-tv-settings-v2{display:grid;grid-template-columns:minmax(190px,1fr) minmax(170px,230px) minmax(260px,1.3fr) auto;align-items:end;gap:15px;margin:0 0 25px;padding:19px 0;border-top:1px solid #303235;border-bottom:1px solid #303235}
+.ao-tv-settings-intro b{color:#e9eae8;font-size:13px;font-weight:600}
+.ao-tv-settings-intro p{margin:6px 0 0;color:#96999a;font-size:10px;line-height:1.55}
+.ao-tv-settings-v2 label,.ao-tv-episode-toolbar label{display:flex;flex-direction:column;gap:7px;color:#c9cbca;font-size:10px;font-weight:600}
+.ao-tv-settings-v2 input,.ao-tv-settings-v2 select,.ao-tv-episode-toolbar input,.ao-tv-episode-toolbar select{width:100%;height:38px;padding:0 10px;border:1px solid #393c3e;border-radius:2px;outline:0;background:#17191b;color:#e7e8e6;font:500 11px 'DM Sans',sans-serif}
+.ao-tv-settings-v2 input:focus,.ao-tv-settings-v2 select:focus,.ao-tv-episode-toolbar input:focus,.ao-tv-episode-toolbar select:focus{border-color:#85888b}
+.ao-tv-template-field small{color:#85898a;font-size:9px;font-weight:400;line-height:1.5}
+.ao-tv-settings-actions{display:flex;gap:7px}
+.ao-tv-settings-actions .ao-tv-action-primary,.ao-tv-settings-actions .ao-tv-action-quiet{min-height:36px;padding:0 12px}
+.ao-tv-form-message,.ao-tv-inline-note{color:#aeb2af;font-size:11px;line-height:1.6}
+.ao-tv-form-message{grid-column:1/-1;margin:0}
+.ao-tv-error-v2{display:flex;align-items:center;justify-content:space-between;gap:15px;margin-bottom:20px;padding:12px 0;border-bottom:1px solid #48403c;color:#d8b9ac;font-size:11px}
+.ao-tv-error-v2 button{border:0;background:transparent;color:#e7e8e6;text-decoration:underline;cursor:pointer}
+.ao-tv-content-section{position:relative;margin:0 0 35px;padding-top:20px;border-top:1px solid #303235;scroll-margin-top:86px}
+.ao-tv-section-heading{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:16px}
+.ao-tv-section-heading h2{margin:5px 0 0;color:#e7e8e6;font:600 19px/1.25 'DM Sans',sans-serif;letter-spacing:-.35px}
+.ao-tv-section-heading>span{color:#85898a;font-size:10px}
+.ao-tv-rail-wrap{position:relative}
+.ao-tv-rail{display:flex;gap:15px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:#45484a transparent;padding:0 0 9px}
+.ao-tv-rail::-webkit-scrollbar{height:5px}
+.ao-tv-rail::-webkit-scrollbar-thumb{background:#45484a}
+.ao-tv-card-v2{display:block;flex:0 0 clamp(132px,13.3vw,174px);width:clamp(132px,13.3vw,174px);min-width:0;scroll-snap-align:start;color:inherit;text-decoration:none}
+.ao-tv-card-poster{aspect-ratio:2/3;overflow:hidden;background:#1b1d1f;border:1px solid #292c2e;border-radius:2px}
+.ao-tv-card-poster img{display:block;width:100%;height:100%;object-fit:cover;transition:filter .18s}
+.ao-tv-card-v2:hover .ao-tv-card-poster img{filter:brightness(1.12)}
+.ao-tv-card-poster>span{display:grid;width:100%;height:100%;place-items:center;color:#989c9a;font:600 23px Manrope,sans-serif}
+.ao-tv-card-copy{display:flex;flex-direction:column;gap:5px;padding:8px 0 0}
+.ao-tv-card-copy b{display:-webkit-box;overflow:hidden;color:#e6e7e5;font-size:11px;font-weight:550;line-height:1.35;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ao-tv-card-copy small{overflow:hidden;color:#878b8c;font-size:9px;text-overflow:ellipsis;white-space:nowrap}
+.ao-tv-rail-controls{position:absolute;top:-43px;right:0;display:flex;gap:5px}
+.ao-tv-rail-controls button{width:26px;height:26px;border:1px solid #424547;border-radius:2px;background:transparent;color:#d1d3d1;font-size:18px;line-height:1;cursor:pointer}
+.ao-tv-rail-controls button:hover{background:#242729;border-color:#85898a}
+.ao-tv-genre-list{display:flex;gap:9px;overflow-x:auto;padding:0 0 7px;scrollbar-width:thin;scrollbar-color:#45484a transparent}
+.ao-tv-genre-list button{flex:0 0 auto;min-height:34px;padding:0 13px;border:1px solid #3b3e40;border-radius:2px;background:transparent;color:#c5c8c6;font-size:10px;cursor:pointer}
+.ao-tv-genre-list button:hover{border-color:#85898a;background:#202224;color:#f0f0ee}
+.ao-tv-library-card{position:relative;flex:0 0 174px;width:174px}
+.ao-tv-library-card .ao-tv-card-v2{width:100%}
+.ao-tv-remove-button{margin-top:8px;padding:0;border:0;background:transparent;color:#999d9d;font-size:9px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.ao-tv-remove-button:hover{color:#eee}
+.ao-tv-state{display:flex;min-height:170px;flex-direction:column;align-items:flex-start;justify-content:center;gap:6px;padding:20px 0;color:#aeb1af}
+.ao-tv-state h1,.ao-tv-state h2,.ao-tv-state h3{margin:0;color:#e9eae8;font-weight:600}
+.ao-tv-state p{margin:0;font-size:11px;line-height:1.6}
+.ao-tv-bottom-note{padding:19px 0;border-top:1px solid #303235;color:#737778;font-size:9px;letter-spacing:.04em}
+.ao-tv-detail-banner{display:grid;grid-template-columns:190px minmax(0,1fr);gap:30px;align-items:center;min-height:350px;margin:0 0 30px;padding:30px;background-color:#17191b;background-size:cover;background-position:center 32%;border:1px solid #303235;border-radius:2px}
+.ao-tv-detail-poster{overflow:hidden;aspect-ratio:2/3;background:#202224;border:1px solid #3a3d3f;border-radius:2px}
+.ao-tv-detail-poster img{display:block;width:100%;height:100%;object-fit:cover}
+.ao-tv-detail-poster>span{display:grid;width:100%;height:100%;place-items:center;color:#aaa;font-size:20px}
+.ao-tv-detail-copy{max-width:720px}
+.ao-tv-detail-copy h1{margin:9px 0 10px;color:#f0f0ee;font:650 clamp(28px,3.4vw,44px)/1.06 Manrope,'DM Sans',sans-serif;letter-spacing:-1.35px}
+.ao-tv-tagline{margin:0 0 12px;color:#c4c6c4;font-size:12px;font-style:italic}
+.ao-tv-overview{max-width:660px;margin:14px 0 18px;color:#c3c6c3;font-size:12px;line-height:1.75}
+.ao-tv-detail-actions{gap:13px}
+.ao-tv-watch-section{padding:22px 0 0;border-top:1px solid #303235}
+.ao-tv-episode-toolbar{display:grid;grid-template-columns:minmax(110px,.65fr) minmax(150px,1fr) minmax(120px,.7fr) auto;align-items:end;gap:10px}
+.ao-tv-episode-actions{display:flex;flex-wrap:wrap;gap:6px}
+.ao-tv-episode-actions button{min-height:38px;padding:0 11px}
+.ao-tv-episode-actions button:disabled{opacity:.38;cursor:not-allowed}
+.ao-tv-selected-episode{margin:12px 0;color:#aeb2af;font-size:10px}
+.ao-tv-episode-list{display:flex;flex-direction:column;gap:7px;margin-top:17px}
+.ao-tv-episode-row-v2{display:flex;align-items:center;gap:13px;width:100%;min-height:82px;padding:8px 0;border:0;border-bottom:1px solid #2e3133;background:transparent;text-align:left;cursor:pointer}
+.ao-tv-episode-row-v2:hover,.ao-tv-episode-row-v2.is-selected{background:rgba(255,255,255,.025)}
+.ao-tv-episode-art{display:grid;flex:0 0 120px;aspect-ratio:16/9;place-items:center;overflow:hidden;background:#1a1c1e;color:#aeb0ae}
+.ao-tv-episode-art img{display:block;width:100%;height:100%;object-fit:cover}
+.ao-tv-episode-copy{display:flex;min-width:0;flex:1;flex-direction:column;gap:5px}
+.ao-tv-episode-copy b{color:#e5e6e4;font-size:11px;font-weight:600}
+.ao-tv-episode-copy small{display:-webkit-box;overflow:hidden;color:#8f9494;font-size:9px;line-height:1.4;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ao-tv-episode-arrow{padding:0 10px;color:#bfc2bf;font-size:21px}
+.ao-tv-player-wrap{margin-top:24px}
+.ao-tv-player-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.ao-tv-player-heading h2{margin:6px 0 0;color:#e8e9e7;font-size:15px;font-weight:600}
+.ao-tv-player-v2{display:block;width:100%;height:min(70vh,720px);min-height:340px;border:1px solid #343739;border-radius:2px;background:#050606}
+@media(max-width:1050px){
+ #root:has(.ao-sidebar) .ao-tv-home-page,#root:has(.ao-sidebar) .ao-tv-detail-page{width:calc(100% - 46px)}
+ .ao-tv-settings-v2{grid-template-columns:1fr 1fr}
+ .ao-tv-settings-intro{grid-column:1/-1}
+ .ao-tv-settings-actions{justify-content:flex-start}
+ .ao-tv-card-v2{flex-basis:clamp(132px,17vw,165px);width:clamp(132px,17vw,165px)}
+ .ao-tv-episode-toolbar{grid-template-columns:1fr 1fr}
+}
+@media(max-width:760px){
+ #root:has(.ao-sidebar) .ao-tv-home-page,#root:has(.ao-sidebar) .ao-tv-detail-page{width:calc(100% - 28px);padding:72px 0 88px}
+ .ao-tv-featured{min-height:300px;padding:22px 18px;margin-bottom:20px;background-position:center}
+ .ao-tv-featured-copy{width:86%}
+ .ao-tv-featured h1{font-size:29px;letter-spacing:-.9px}
+ .ao-tv-featured p{font-size:11px;line-height:1.55;-webkit-line-clamp:3}
+ .ao-tv-featured-index{right:15px;bottom:13px}
+ .ao-tv-tools-row{align-items:stretch;flex-direction:column;gap:8px;margin-bottom:21px}
+ .ao-tv-searchbox{width:100%}
+ .ao-tv-tool-button{align-self:flex-start}
+ .ao-tv-settings-v2{grid-template-columns:1fr;padding:15px 0}
+ .ao-tv-settings-intro,.ao-tv-template-field{grid-column:auto}
+ .ao-tv-content-section{margin-bottom:27px;padding-top:16px}
+ .ao-tv-section-heading h2{font-size:16px}
+ .ao-tv-rail{gap:11px}
+ .ao-tv-card-v2{flex-basis:clamp(112px,31vw,142px);width:clamp(112px,31vw,142px)}
+ .ao-tv-rail-controls{top:-39px}
+ .ao-tv-genre-list{gap:7px}
+ .ao-tv-genre-list button{min-height:32px;padding:0 11px}
+ .ao-tv-detail-banner{grid-template-columns:92px minmax(0,1fr);gap:14px;min-height:0;padding:14px;background-position:center}
+ .ao-tv-detail-copy h1{font-size:23px;letter-spacing:-.7px}
+ .ao-tv-detail-copy .ao-tv-meta{gap:6px;font-size:9px}
+ .ao-tv-overview{grid-column:1/-1;font-size:10px;line-height:1.55}
+ .ao-tv-detail-actions{gap:8px}
+ .ao-tv-detail-actions .ao-tv-action-primary,.ao-tv-detail-actions .ao-tv-action-quiet{min-height:34px;padding:0 9px;font-size:9px}
+ .ao-tv-episode-toolbar{grid-template-columns:1fr 1fr;gap:9px}
+ .ao-tv-episode-actions{grid-column:1/-1}
+ .ao-tv-episode-actions button{flex:1}
+ .ao-tv-episode-art{flex-basis:90px}
+ .ao-tv-episode-row-v2{gap:9px;min-height:68px}
+ .ao-tv-episode-copy b{font-size:10px}
+ .ao-tv-episode-copy small{font-size:8px}
+ .ao-tv-player-v2{height:52vh;min-height:230px}
+}
+@media(max-width:400px){
+ .ao-tv-featured{min-height:275px}
+ .ao-tv-featured-copy{width:94%}
+ .ao-tv-featured h1{font-size:25px}
+ .ao-tv-detail-banner{grid-template-columns:78px minmax(0,1fr);padding:11px;gap:11px}
+ .ao-tv-detail-copy h1{font-size:20px}
+ .ao-tv-detail-copy .ao-tv-meta span:nth-child(n+3){display:none}
+ .ao-tv-episode-art{flex-basis:76px}
+ .ao-tv-episode-arrow{padding:0 3px}
+}
+@media(prefers-reduced-motion:reduce){.ao-tv-card-poster img,.ao-tv-action-primary,.ao-tv-action-quiet{transition:none!important}}
