@@ -24,7 +24,7 @@ function json(data, status = 200, extra = {}) {
 
 export async function onRequest({ request, env }) {
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405, { Allow: "GET" });
-  if (!env.TMDB_API_KEY) return json({ error: "TV catalogue is not configured yet." }, 503 });
+  if (!env.TMDB_API_KEY) return json({ error: "TV catalogue is not configured yet." }, 503);
 
   const incoming = new URL(request.url);
   const route = incoming.pathname.replace(/^\/api\/tv\/?/, "").replace(/\/$/, "");
