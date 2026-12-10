@@ -1945,3 +1945,61 @@ test('secondary pages load on demand without runtime errors', async ({ page }) =
 
   expect(pageErrors).toEqual([]);
 });
+
+
+test('personal download links attach to the exact episode and movie', async ({ page }) => {
+  await page.route('**/api/tv/**', async route => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace(/^\\/api\\/tv\\//, '');
+    let body = {};
+    if (path === 'tv/1399') body = {
+      id: 1399, name: 'Download Test Series', poster_path: null, backdrop_path: null,
+      first_air_date: '2011-04-17', number_of_seasons: 1, number_of_episodes: 2,
+      status: 'Ended', seasons: [{ id: 10, season_number: 1, name: 'Season 1' }]
+    };
+    else if (path === 'tv/1399/season/1') body = {
+      id: 10, episodes: [
+        { id: 101, episode_number: 1, name: 'Pilot' },
+        { id: 102, episode_number: 2, name: 'Second Episode' }
+      ]
+    };
+    else if (path === 'movie/550') body = {
+      id: 550, title: 'Download Test Movie', poster_path: null, backdrop_path: null,
+      release_date: '2022-01-01', vote_average: 8, runtime: 100, status: 'Released',
+      genres: [], overview: 'A movie used to test personal download links.'
+    };
+    else return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'Not found' }) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+
+  await page.goto(pagePath + '#/tv/1399');
+  await expect(page.getByRole('heading', { name: 'Download Test Series' })).toBeVisible();
+  await page.getByRole('button', { name: '＋ Add link' }).click();
+  const episodeMagnet = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Pilot';
+  await page.getByLabel('Download link URL').fill(episodeMagnet);
+  await page.getByLabel('Download link name').fill('Pilot · 1080p torrent');
+  await page.getByLabel('Download quality').selectOption('1080p');
+  await page.getByRole('button', { name: 'Save download link' }).click();
+  const episodeDownload = page.getByRole('link', { name: 'Open in torrent app' });
+  await expect(episodeDownload).toHaveAttribute('href', episodeMagnet);
+  await expect(page.getByText('Links attached to S1 E1 · Pilot.')).toBeVisible();
+
+  await page.getByLabel('Episode').selectOption('2');
+  await expect(page.getByText('No download links saved for this episode yet.')).toBeVisible();
+  await page.getByLabel('Episode').selectOption('1');
+  await expect(page.getByRole('link', { name: 'Open in torrent app' })).toHaveAttribute('href', episodeMagnet);
+  await page.getByRole('button', { name: 'Remove download link Pilot · 1080p torrent' }).click();
+  await expect(page.getByText('No download links saved for this episode yet.')).toBeVisible();
+
+  await page.goto(pagePath + '#/tv/movie/550');
+  await expect(page.getByRole('heading', { name: 'Download Test Movie' })).toBeVisible();
+  await page.getByRole('button', { name: '＋ Add link' }).click();
+  const movieTorrent = 'https://downloads.example.test/top-gun-maverick.torrent';
+  await page.getByLabel('Download link URL').fill(movieTorrent);
+  await page.getByLabel('Download link name').fill('My movie torrent file');
+  await page.getByRole('button', { name: 'Save download link' }).click();
+  await expect(page.getByRole('link', { name: 'Open .torrent file' })).toHaveAttribute('href', movieTorrent);
+  await expect.poll(async () => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('aniorbit-personal-download-links-v1') || '[]').length
+  )).toBe(1);
+});
