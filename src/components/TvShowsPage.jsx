@@ -477,7 +477,6 @@ useEffect(()=>{
   const next=episodes[current+direction];if(next)chooseEpisode(Number(next.episode_number));
  };
 
- const downloadPanelPlaceholder=null;
  const settingsPanel=settingsOpen&&<section className="ao-tv-settings-v2" aria-label="TV player settings">
   <div className="ao-tv-settings-intro"><b>Playback settings</b><p>CineSrc is the main player for TV and movies. EmbedWave is kept as a backup. These settings do not change Anime playback.</p></div>
   <label>TV playback provider<select aria-label="TV playback provider" value={settingsDraft.provider} onChange={event=>setSettingsDraft(value=>({...value,provider:event.target.value}))}><option value="cinesrc">CineSrc · Recommended</option><option value="embedwave">EmbedWave · Backup</option><option value="framextv">frameXTV</option><option value="bingeapi">BingeAPI</option></select></label>
