@@ -398,7 +398,7 @@ useEffect(()=>{
     <button type="button" className="ao-tv-action-quiet" aria-expanded={downloadFormOpen} onClick={()=>{setDownloadFormOpen(value=>!value);setDownloadError('');setDownloadStatus('');}}>{downloadFormOpen?'Cancel':'＋ Add link'}</button>
    </div>
    {downloadFormOpen&&<form className="ao-tv-download-form" onSubmit={addDownloadLink}>
-    <label>Magnet link or HTTPS download URL<input aria-label="Download link URL" type="url" inputMode="url" autoComplete="url" spellCheck="false" placeholder="magnet:?xt=urn:btih:… or https://…" value={downloadUrl} onChange={event=>setDownloadUrl(event.target.value)} required/></label>
+    <label>Magnet link or HTTPS download URL<input aria-label="Download link URL" type="text" inputMode="url" autoComplete="url" spellCheck="false" placeholder="magnet:?xt=urn:btih:… or https://…" value={downloadUrl} onChange={event=>setDownloadUrl(event.target.value)} required/></label>
     <label>File name / label<input aria-label="Download link name" type="text" maxLength={90} placeholder="e.g. Episode 2 · 1080p" value={downloadLabel} onChange={event=>setDownloadLabel(event.target.value)}/></label>
     <label>Quality<select aria-label="Download quality" value={downloadQuality} onChange={event=>setDownloadQuality(event.target.value)}><option>Original</option><option>2160p / 4K</option><option>1080p</option><option>720p</option><option>480p</option><option>Other</option></select></label>
     <div className="ao-tv-download-form-actions"><button type="submit" className="ao-tv-action-primary">Save download link</button><button type="button" className="ao-tv-action-quiet" onClick={()=>{setDownloadFormOpen(false);setDownloadError('');}}>Cancel</button></div>
