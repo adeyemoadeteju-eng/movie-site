@@ -1950,7 +1950,7 @@ test('secondary pages load on demand without runtime errors', async ({ page }) =
 test('personal download links attach to the exact episode and movie', async ({ page }) => {
   await page.route('**/api/tv/**', async route => {
     const url = new URL(route.request().url());
-    const path = url.pathname.replace(/^\\/api\\/tv\\//, '');
+    const path = url.pathname.replace(/^\/api\/tv\//, '');
     let body = {};
     if (path === 'tv/1399') body = {
       id: 1399, name: 'Download Test Series', poster_path: null, backdrop_path: null,
