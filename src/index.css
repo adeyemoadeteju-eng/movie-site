@@ -2488,3 +2488,35 @@ body{background:#101113}
   padding-left:14px;padding-right:14px;
  }
 }
+
+
+/* Personal download links on TV episode and movie detail pages. */
+.ao-tv-download-panel{margin:22px 0 20px;padding:17px 0;border-top:1px solid #303235;border-bottom:1px solid #303235}
+.ao-tv-download-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.ao-tv-download-heading h3{margin:5px 0 4px;color:#e8e9e7;font-size:14px;font-weight:600}
+.ao-tv-download-heading p{margin:0;color:#969a99;font-size:10px;line-height:1.55}
+.ao-tv-download-heading button{flex:0 0 auto}
+.ao-tv-download-form{display:grid;grid-template-columns:minmax(220px,1.5fr) minmax(150px,1fr) minmax(120px,.65fr);gap:10px;margin:16px 0;padding:14px;background:#17191b;border:1px solid #343739}
+.ao-tv-download-form label{display:flex;min-width:0;flex-direction:column;gap:7px;color:#c9cbca;font-size:10px;font-weight:600}
+.ao-tv-download-form input,.ao-tv-download-form select{width:100%;height:38px;min-width:0;padding:0 10px;border:1px solid #393c3e;border-radius:2px;outline:0;background:#101214;color:#e7e8e6;font:500 11px 'DM Sans',sans-serif}
+.ao-tv-download-form input:focus,.ao-tv-download-form select:focus{border-color:#85898a}
+.ao-tv-download-form-actions{grid-column:1/-1;display:flex;gap:8px}
+.ao-tv-download-form-actions button{min-height:36px;padding:0 12px}
+.ao-tv-download-message{margin:9px 0;color:#b8d8c1;font-size:10px}
+.ao-tv-download-message.is-error{color:#e2a99d}
+.ao-tv-download-list{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.ao-tv-download-item{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #2b2e30}
+.ao-tv-download-item-copy{display:flex;min-width:0;flex:1;flex-direction:column;gap:4px}
+.ao-tv-download-item-copy b{overflow-wrap:anywhere;color:#e7e8e6;font-size:11px;font-weight:600}
+.ao-tv-download-item-copy small{color:#8e9393;font-size:9px}
+.ao-tv-download-open{display:inline-flex;min-height:34px;align-items:center;justify-content:center;padding:0 12px;text-decoration:none;font-size:10px}
+.ao-tv-download-remove{min-height:34px;padding:0 9px;font-size:10px}
+.ao-tv-download-empty{margin:12px 0;color:#929796;font-size:10px}
+.ao-tv-download-footnote{margin:12px 0 0;color:#777d7c;font-size:9px;line-height:1.6}
+@media(max-width:760px){
+ .ao-tv-download-form{grid-template-columns:1fr}
+ .ao-tv-download-form-actions{grid-column:auto;flex-wrap:wrap}
+ .ao-tv-download-item{align-items:flex-start;flex-wrap:wrap;gap:8px}
+ .ao-tv-download-item-copy{flex-basis:100%}
+ .ao-tv-download-open{flex:1}
+}
