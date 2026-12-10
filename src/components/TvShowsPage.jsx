@@ -4,6 +4,7 @@ import {Link,useParams,useSearchParams} from 'react-router-dom';
 const SHOWS_KEY='aniorbit-owned-tv-shows-v1';
 const MOVIES_KEY='aniorbit-owned-tv-movies-v1';
 const SETTINGS_KEY='aniorbit-tv-settings-v1';
+const DOWNLOADS_KEY='aniorbit-personal-download-links-v1';
 const IMAGE_ROOT='https://image.tmdb.org/t/p/';
 
 function readShows(){
@@ -16,6 +17,30 @@ function readMovies(){
  try{
   const saved=JSON.parse(localStorage.getItem(MOVIES_KEY)||'[]');
   return Array.isArray(saved)?saved.filter(movie=>movie&&Number.isSafeInteger(Number(movie.tmdbId))&&Number(movie.tmdbId)>0).map(movie=>({...movie,tmdbId:String(movie.tmdbId)})):[];
+ }catch{return [];}
+}
+function allowedDownloadUrl(value){
+ const raw=String(value||'').trim();
+ if(/^magnet:/i.test(raw)){
+  try{
+   const url=new URL(raw);
+   return url.protocol==='magnet:'&&url.searchParams.getAll('xt').some(hash=>/^urn:btih:[a-z0-9]{20,}|^urn:btmh:/i.test(hash))?raw:'';
+  }catch{return '';}
+ }
+ try{
+  const url=new URL(raw);
+  return url.protocol==='https:'?url.href:'';
+ }catch{return '';}
+}
+function readDownloadLinks(){
+ try{
+  const saved=JSON.parse(localStorage.getItem(DOWNLOADS_KEY)||'[]');
+  if(!Array.isArray(saved))return [];
+  return saved.filter(link=>
+   link&&['tv','movie'].includes(link.kind)&&Number.isSafeInteger(Number(link.tmdbId))&&Number(link.tmdbId)>0&&
+   (link.kind==='movie'||(Number.isSafeInteger(Number(link.season))&&Number(link.season)>0&&Number.isSafeInteger(Number(link.episode))&&Number(link.episode)>0))&&
+   allowedDownloadUrl(link.url)
+  ).map(link=>({...link,tmdbId:String(link.tmdbId),url:allowedDownloadUrl(link.url)}));
  }catch{return [];}
 }
 function readSettings(){
@@ -96,6 +121,13 @@ export default function TvShowsPage({Header,Footer}){
  const [searchParams,setSearchParams]=useSearchParams();
  const [shows,setShows]=useState(readShows);
  const [movies,setMovies]=useState(readMovies);
+ const [downloadLinks,setDownloadLinks]=useState(readDownloadLinks);
+ const [downloadFormOpen,setDownloadFormOpen]=useState(false);
+ const [downloadUrl,setDownloadUrl]=useState('');
+ const [downloadLabel,setDownloadLabel]=useState('');
+ const [downloadQuality,setDownloadQuality]=useState('Original');
+ const [downloadError,setDownloadError]=useState('');
+ const [downloadStatus,setDownloadStatus]=useState('');
  const [settings,setSettings]=useState(readSettings);
  const [settingsDraft,setSettingsDraft]=useState(readSettings);
  const [settingsOpen,setSettingsOpen]=useState(false);
@@ -143,6 +175,8 @@ export default function TvShowsPage({Header,Footer}){
  const isMoviePlaying=searchParams.get('play')==='1';
  const savedShow=useMemo(()=>shows.find(show=>show.tmdbId===String(id||''))||null,[shows,id]);
  const savedMovie=useMemo(()=>movies.find(movie=>movie.tmdbId===String(movieId||''))||null,[movies,movieId]);
+ const movieDownloadLinks=useMemo(()=>downloadLinks.filter(link=>link.kind==='movie'&&link.tmdbId===String(movieId||'')),[downloadLinks,movieId]);
+ const tvDownloadLinks=useMemo(()=>downloadLinks.filter(link=>link.kind==='tv'&&link.tmdbId===String(id||'')&&Number(link.season)===seasonNumber&&Number(link.episode)===episodeNumber),[downloadLinks,id,seasonNumber,episodeNumber]);
  const movieEmbedUrl=useMemo(()=>buildMoviePlayerUrl(movieDetail,settings.movieProvider,Number(savedMovie?.progressSeconds)||0),[movieDetail?.id,settings.movieProvider,savedMovie?.progressSeconds]);
  const featuredPool=trending.length?trending:popular;
  const featured=featuredPool.length?featuredPool[featuredIndex%featuredPool.length]:null;
@@ -154,6 +188,7 @@ export default function TvShowsPage({Header,Footer}){
 
  useEffect(()=>{try{localStorage.setItem(SHOWS_KEY,JSON.stringify(shows));}catch{}},[shows]);
  useEffect(()=>{try{localStorage.setItem(MOVIES_KEY,JSON.stringify(movies));}catch{}},[movies]);
+ useEffect(()=>{try{localStorage.setItem(DOWNLOADS_KEY,JSON.stringify(downloadLinks));}catch{}},[downloadLinks]);
  useEffect(()=>{try{localStorage.setItem(SETTINGS_KEY,JSON.stringify(settings));}catch{}},[settings]);
  useEffect(()=>{window.scrollTo({top:0,behavior:reducedMotion()?'auto':'smooth'});},[id,movieId]);
  useEffect(()=>{
@@ -203,6 +238,9 @@ export default function TvShowsPage({Header,Footer}){
    .finally(()=>{if(active)setDetailLoading(false);});
   return()=>{active=false;};
  },[id,isDetail]);
+ useEffect(()=>{
+  setDownloadFormOpen(false);setDownloadUrl('');setDownloadLabel('');setDownloadQuality('Original');setDownloadError('');setDownloadStatus('');
+ },[id,movieId,seasonNumber,episodeNumber]);
  useEffect(()=>{
   if(!isMovieDetail||!movieId)return;
   let active=true;
@@ -336,6 +374,45 @@ useEffect(()=>{
   return()=>{active=false;controller.abort();};
  },[selectedGenre]);
 
+ const addDownloadLink=event=>{
+  event.preventDefault();
+  const url=allowedDownloadUrl(downloadUrl);
+  if(!url){setDownloadError('Use a magnet link with a BitTorrent info hash, or a secure HTTPS download URL.');setDownloadStatus('');return;}
+  const target=isMovieDetail&&movieDetail
+   ?{kind:'movie',tmdbId:String(movieDetail.id),title:movieName(movieDetail)}
+   :isDetail&&detail
+    ?{kind:'tv',tmdbId:String(detail.id),title:detail.name||detail.original_name||'Untitled show',season:seasonNumber,episode:episodeNumber}
+    :null;
+  if(!target){setDownloadError('Open a movie or select an episode before adding a download link.');return;}
+  const label=downloadLabel.trim()||(url.startsWith('magnet:')?'Personal torrent':'Direct download');
+  const entry={id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),...target,label,quality:downloadQuality,url,createdAt:Date.now()};
+  setDownloadLinks(previous=>[entry,...previous.filter(link=>!(link.kind===entry.kind&&link.tmdbId===entry.tmdbId&&link.season===entry.season&&link.episode===entry.episode&&link.url===entry.url))]);
+  setDownloadUrl('');setDownloadLabel('');setDownloadQuality('Original');setDownloadError('');setDownloadFormOpen(false);
+  setDownloadStatus('Download link saved for '+(target.kind==='movie'?target.title:'S'+target.season+' E'+target.episode)+'.');
+ };
+ const removeDownloadLink=downloadId=>setDownloadLinks(previous=>previous.filter(link=>link.id!==downloadId));
+ const downloadPanel=(kind,links,heading,description)=>(
+  <section className="ao-tv-download-panel" aria-label={heading}>
+   <div className="ao-tv-download-heading">
+    <div><span className="ao-tv-eyebrow">PERSONAL DOWNLOADS</span><h3>{heading}</h3><p>{description}</p></div>
+    <button type="button" className="ao-tv-action-quiet" aria-expanded={downloadFormOpen} onClick={()=>{setDownloadFormOpen(value=>!value);setDownloadError('');setDownloadStatus('');}}>{downloadFormOpen?'Cancel':'＋ Add link'}</button>
+   </div>
+   {downloadFormOpen&&<form className="ao-tv-download-form" onSubmit={addDownloadLink}>
+    <label>Magnet link or HTTPS download URL<input aria-label="Download link URL" type="url" inputMode="url" autoComplete="url" spellCheck="false" placeholder="magnet:?xt=urn:btih:… or https://…" value={downloadUrl} onChange={event=>setDownloadUrl(event.target.value)} required/></label>
+    <label>File name / label<input aria-label="Download link name" type="text" maxLength={90} placeholder="e.g. Episode 2 · 1080p" value={downloadLabel} onChange={event=>setDownloadLabel(event.target.value)}/></label>
+    <label>Quality<select aria-label="Download quality" value={downloadQuality} onChange={event=>setDownloadQuality(event.target.value)}><option>Original</option><option>2160p / 4K</option><option>1080p</option><option>720p</option><option>480p</option><option>Other</option></select></label>
+    <div className="ao-tv-download-form-actions"><button type="submit" className="ao-tv-action-primary">Save download link</button><button type="button" className="ao-tv-action-quiet" onClick={()=>{setDownloadFormOpen(false);setDownloadError('');}}>Cancel</button></div>
+   </form>}
+   {downloadError&&<p className="ao-tv-download-message is-error" role="alert">{downloadError}</p>}
+   {downloadStatus&&<p className="ao-tv-download-message" role="status">{downloadStatus}</p>}
+   {links.length?<div className="ao-tv-download-list">{links.map(link=><article className="ao-tv-download-item" key={link.id}>
+    <div className="ao-tv-download-item-copy"><b>{link.label}</b><small>{link.quality} · {link.url.startsWith('magnet:')?'BitTorrent magnet':'HTTPS link'}</small></div>
+    <a className="ao-tv-action-primary ao-tv-download-open" href={link.url} target={link.url.startsWith('magnet:')?undefined:'_blank'} rel="noopener noreferrer">{link.url.startsWith('magnet:')?'Open in torrent app':/\.torrent(?:$|[?#])/i.test(link.url)?'Open .torrent file':'Download file'}</a>
+    <button type="button" className="ao-tv-action-quiet ao-tv-download-remove" aria-label={'Remove download link '+link.label} onClick={()=>removeDownloadLink(link.id)}>Remove</button>
+   </article>)}</div>:<p className="ao-tv-download-empty">No download links saved for this {kind==='movie'?'movie':'episode'} yet.</p>}
+   <p className="ao-tv-download-footnote">Links are saved only in this browser. Add downloads only for files you own or are authorized to access. Magnet links open your installed torrent app; HTTPS links open the supplied file or torrent.</p>
+  </section>
+ );
  const scrollToCatalogue=()=>{if(catalogueRef.current)catalogueRef.current.scrollIntoView({behavior:reducedMotion()?'auto':'smooth',block:'start'});};
  const openSettings=()=>{setSettingsDraft(settings);setSettingsMessage('');setSettingsOpen(value=>!value);};
  const saveSettings=()=>{
@@ -400,6 +477,7 @@ useEffect(()=>{
   const next=episodes[current+direction];if(next)chooseEpisode(Number(next.episode_number));
  };
 
+ const downloadPanelPlaceholder=null;
  const settingsPanel=settingsOpen&&<section className="ao-tv-settings-v2" aria-label="TV player settings">
   <div className="ao-tv-settings-intro"><b>Playback settings</b><p>CineSrc is the main player for TV and movies. EmbedWave is kept as a backup. These settings do not change Anime playback.</p></div>
   <label>TV playback provider<select aria-label="TV playback provider" value={settingsDraft.provider} onChange={event=>setSettingsDraft(value=>({...value,provider:event.target.value}))}><option value="cinesrc">CineSrc · Recommended</option><option value="embedwave">EmbedWave · Backup</option><option value="framextv">frameXTV</option><option value="bingeapi">BingeAPI</option></select></label>
@@ -425,6 +503,7 @@ useEffect(()=>{
     <section className="ao-tv-watch-section" aria-labelledby="ao-tv-movie-heading">
      <div className="ao-tv-section-heading"><div><span className="ao-tv-eyebrow">MOVIE PLAYER</span><h2 id="ao-tv-movie-heading">Ready to watch?</h2></div><span>{movieBackupActive?'EmbedWave · Backup':movieProviderLabel}</span></div>
      <div className="ao-tv-episode-toolbar"><button type="button" className="ao-tv-action-primary" onClick={playMovie}>Play movie</button><span className="ao-tv-inline-note">Opens this TMDB movie in {movieProviderLabel}.</span></div>
+     {downloadPanel('movie',movieDownloadLinks,'Movie downloads','Links attached to '+movieName(movieDetail)+'.')}
      {isMoviePlaying&&movieEmbedUrl&&<div ref={moviePlayerRef} className="ao-tv-player-wrap"><div className="ao-tv-player-heading"><div><span className="ao-tv-eyebrow">NOW PLAYING · {movieBackupActive?'EMBEDWAVE · BACKUP':'CINESRC'}</span><h2>{movieName(movieDetail)}</h2></div><button type="button" className="ao-tv-action-quiet" onClick={()=>{setMoviePlayerUrl('');setMovieBackupActive(false);setSearchParams({});}}>Close player</button></div>{moviePlayerError&&<p className="ao-tv-inline-note" role="alert">CineSrc reported a playback issue; AniOrbit is trying the EmbedWave backup.</p>}<iframe key={moviePlayerUrl||movieEmbedUrl} className="ao-tv-player-v2" src={moviePlayerUrl||movieEmbedUrl} title={movieName(movieDetail)+' movie player'} allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowFullScreen referrerPolicy={movieBackupActive||settings.movieProvider==='embedwave'?'no-referrer':'strict-origin-when-cross-origin'} onError={()=>{setMoviePlayerError(true);if(settings.movieProvider==='cinesrc'&&!movieBackupActive){setMovieBackupActive(true);setMoviePlayerUrl(buildMoviePlayerUrl(movieDetail,'embedwave',0));}}}/><p className="ao-tv-inline-note">Movie playback is provided by {movieBackupActive?'EmbedWave backup':movieProviderLabel}. Availability may vary by title.</p></div>}
     </section>
    </>}
@@ -453,6 +532,7 @@ useEffect(()=>{
      {settings.provider==='embedwave'&&<p className="ao-tv-inline-note">EmbedWave selected · TMDB TV episode link format</p>}
      {seasonLoading&&<p className="ao-tv-inline-note" role="status">Loading episodes…</p>}
      {selectedEpisode&&<p className="ao-tv-selected-episode"><b>Selected:</b> Episode {selectedEpisode.episode_number} · {selectedEpisode.name||'Untitled episode'}{selectedEpisode.runtime?' · '+selectedEpisode.runtime+' min':''}</p>}
+     {downloadPanel('tv',tvDownloadLinks,'Episode downloads','Links attached to S'+seasonNumber+' E'+episodeNumber+(selectedEpisode?' · '+(selectedEpisode.name||'Untitled episode'): '')+'.')}
      {seasonData?.episodes?.length>0&&<div className="ao-tv-episode-list">{seasonData.episodes.map(episode=><button type="button" key={episode.id} className={'ao-tv-episode-row-v2'+(episodeNumber===episode.episode_number?' is-selected':'')} onClick={()=>chooseEpisode(Number(episode.episode_number))}><span className="ao-tv-episode-art">{episode.still_path?<img src={image(episode.still_path,'w300')} alt="" loading="lazy" decoding="async"/>:<span>▶</span>}</span><span className="ao-tv-episode-copy"><b>{episode.episode_number}. {episode.name||'Episode '+episode.episode_number}</b><small>{episode.air_date||'Air date unknown'}{episode.runtime?' · '+episode.runtime+' min':''}</small><small>{episode.overview||'No episode description available.'}</small></span><span className="ao-tv-episode-arrow">›</span></button>)}</div>}
      {isPlaying&&embedUrl&&<div ref={playerRef} className="ao-tv-player-wrap"><div className="ao-tv-player-heading"><div><span className="ao-tv-eyebrow">NOW PLAYING · {providerLabel}</span><h2>{detail.name} · S{seasonNumber} E{episodeNumber}</h2></div><button type="button" className="ao-tv-action-quiet" onClick={()=>{setTvPlayerUrl('');setTvBackupActive(false);setSearchParams({season:String(seasonNumber),episode:String(episodeNumber)});}}>Close player</button></div>{playerError&&<p className="ao-tv-inline-note" role="alert">CineSrc reported a playback issue; AniOrbit is trying the EmbedWave backup.</p>}<iframe key={tvPlayerUrl||embedUrl} className="ao-tv-player-v2" src={tvPlayerUrl||embedUrl} title={detail.name+' season '+seasonNumber+' episode '+episodeNumber} allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowFullScreen referrerPolicy={tvBackupActive||settings.provider==='embedwave'?'no-referrer':'strict-origin-when-cross-origin'} onError={()=>{setPlayerError(true);if(settings.provider==='cinesrc'&&!tvBackupActive){setTvBackupActive(true);setTvPlayerUrl(buildPlayerUrl({...settings,provider:'embedwave'},detail,seasonNumber,episodeNumber,0));}}}/><p className="ao-tv-inline-note">Playback is provided by {tvBackupActive?'EmbedWave backup':providerLabel}. Provider availability may vary by title.</p></div>}
     </section>
