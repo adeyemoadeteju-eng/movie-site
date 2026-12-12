@@ -2049,3 +2049,51 @@ test('Sonarr integration connects to a user-owned instance and displays its libr
   expect(storedValues).not.toContain('sonarr-test-api-key');
   expect(pageErrors).toEqual([]);
 });
+
+
+test('Radarr integration connects to a user-owned instance and displays its movie library and queue', async ({ page }) => {
+  const requests = [];
+  await page.route('https://radarr.example.test/api/v3/**', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    requests.push({ path: url.pathname, apiKey: request.headers()['x-api-key'], method: request.method() });
+    let body = {};
+    if (url.pathname.endsWith('/system/status')) body = { appName: 'Radarr', version: '5.17.2.9580' };
+    else if (url.pathname.endsWith('/movie')) body = [{
+      id: 42, title: 'Mock Library Movie', year: 2025, status: 'released', monitored: true, hasFile: true
+    }, {
+      id: 43, title: 'Missing Movie File', year: 2024, status: 'released', monitored: false, hasFile: false
+    }];
+    else if (url.pathname.endsWith('/queue')) body = { page: 1, pageSize: 50, totalRecords: 1, records: [{
+      id: 702, status: 'Downloading', trackedDownloadState: 'Downloading',
+      movie: { title: 'Queue Movie', year: 2026 }
+    }] };
+    else return route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.goto(pagePath + '#/radarr');
+  await expect(page.getByRole('heading', { name: 'Radarr' })).toBeVisible();
+  await page.getByLabel('Radarr server URL').fill('https://radarr.example.test');
+  await page.getByLabel('Radarr API key').fill('radarr-test-api-key');
+  await page.getByRole('button', { name: 'Connect Radarr' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Movie library' })).toBeVisible();
+  await expect(page.locator('.ao-radarr-movie-card').getByRole('heading', { name: 'Mock Library Movie' })).toBeVisible();
+  await expect(page.getByText('Movie file available')).toBeVisible();
+  await expect(page.getByText('No movie file in library')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Download queue' })).toBeVisible();
+  await expect(page.getByText('Queue Movie')).toBeVisible();
+  await expect(page.getByText(/Connected to Radarr v5\.17\.2\.9580/)).toBeVisible();
+
+  expect(requests.length).toBe(3);
+  expect(requests.every(request => request.apiKey === 'radarr-test-api-key')).toBe(true);
+  expect(requests.every(request => request.method === 'GET')).toBe(true);
+  await expect.poll(async () => page.evaluate(() => localStorage.getItem('aniorbit-radarr-url-v1')))
+    .toBe('https://radarr.example.test');
+  const storedValues = await page.evaluate(() => JSON.stringify(Object.values(localStorage)));
+  expect(storedValues).not.toContain('radarr-test-api-key');
+  expect(pageErrors).toEqual([]);
+});
