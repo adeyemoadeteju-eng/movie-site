@@ -61,7 +61,7 @@ export default function NavigationShell({ onSearch, onSettings, showSearch = tru
           <SidebarGroup label="Integrations">
             <SidebarLink to="/sonarr" icon={FiServer}>Sonarr</SidebarLink>
             <SidebarLink to="/radarr" icon={FiFilm}>Radarr</SidebarLink>
-            <SidebarLink to="/webtorrent" icon={FiDownloadCloud}>WebTorrent</SidebarLink>
+            <SidebarLink to="/downloads" icon={FiDownloadCloud}>Downloads</SidebarLink>
           </SidebarGroup>
 
           <SidebarGroup label="Community">
