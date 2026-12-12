@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
 
 const URL_STORAGE_KEY = 'aniorbit-sonarr-url-v1';
 
