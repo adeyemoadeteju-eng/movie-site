@@ -1481,16 +1481,6 @@ function Watch(){
    {source&&<div className="ao-server-tools"><button type="button" onClick={tryNextServer} disabled={sources.length<2}>Try next server</button><button type="button" onClick={makePreferred}>Use as preferred server</button><button type="button" onClick={reportUnreliable}>Mark as not working</button><span>{isServerReportedUnreliable(source)?'Marked unreliable on this device. ':''}{preferredMessage}</span></div>}
   </div>
  </>:<p className="ao-error">{error||'No source available.'}</p>}
-  <div><span className="ao-discovery-kicker">ANIORBIT BROWSER DOWNLOADS</span><h2>Downloads for this episode</h2></div>
-  {watchTorrentLinks.map(link=><div className="ao-anime-torrent-link" key={link.id}>
-   <div><b>{link.label}</b><small>{link.url.startsWith('magnet:')?'Magnet link':'HTTPS .torrent file'} · English audio not verified</small></div>
-   <button type="button" className="ao-watch" onClick={()=>{
-    const result=queueTorrentSource(link.url,link.animeTitle+' · '+link.label,{title:link.animeTitle,animeId:String(id),season:link.season,episode:link.episode});
-    if(result.ok)navigate('/webtorrent');
-    else setError(result.reason||'Could not add this download to AniOrbit.');
-   }}>Download in AniOrbit</button>
-  </div>)}
- </section>}
  <div className="ao-watch-bottom-nav"><button type="button" disabled={episodeNumber<=1} onClick={()=>navigate(previousPath)}>← Previous episode</button><button type="button" onClick={()=>navigate(nextPath)}>Next episode →</button></div>
  <React.Suspense fallback={<section className="ao-pending" role="status">Loading community…</section>}><CommunitySection animeId={String(id)} title={name} episodeNumber={episodeNumber}/></React.Suspense>
  </main><Footer/></>
