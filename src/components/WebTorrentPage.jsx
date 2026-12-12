@@ -733,7 +733,11 @@ export default function WebTorrentPage({ Header, Footer }) {
     const item = items.find(entry => entry.id === autoDownloadId);
     if (!item) return;
     if (item.availability === 'no-peers' || item.availability === 'error') {
-      setMessage('This English-tagged torrent has no responding peers. Check its availability in your library and retry later.');
+      setMessage('This torrent has not responded yet. AniOrbit is rechecking it; the browser download will start only after a WebRTC peer responds.');
+      return;
+    }
+    if (item.availability !== 'online' || !(Number(item.peers) > 0)) {
+      if (item.files?.length) setMessage('English-tagged release found. Waiting for a WebRTC peer before starting the browser download…');
       return;
     }
     if (!item.files?.length) return;
