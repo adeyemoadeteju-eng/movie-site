@@ -20,12 +20,11 @@ export default defineConfig({
   resolve: {
     mainFields: ['browser', 'module', 'jsnext:main', 'jsnext'],
     alias: {
-      events: 'events/',
       // WebTorrent's browser filesystem store avoids the Node fs-chunk-store
       // class, which can otherwise extend an unavailable "fs" export.
       'fs-chunk-store': 'fsa-chunk-store',
-      // Browser WebTorrent does not use DHT, but torrent-discovery still imports
-      // the named Client export and checks that it is not a function.
+      // WebTorrent's browser build disables DHT; the shim preserves the named
+      // import while preventing Node-only UDP/DHT code from entering the bundle.
       'bittorrent-dht': fileURLToPath(new URL('./src/shims/bittorrent-dht.js', import.meta.url)),
     },
   },
