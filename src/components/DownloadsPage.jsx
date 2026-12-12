@@ -182,7 +182,8 @@ export default function DownloadsPage({ Header, Footer }) {
       const result = await requestApi('/api/downloads', {
         source: item.source,
         title: organization.title || item.name,
-        episode: Number(organization.episode) || null
+        episode: Number(organization.episode) || null,
+        mediaType: organization.mediaType || null
       });
       updateTorrentLibraryEntry(item.id, { lastDownloadAt: new Date().toISOString() });
       refreshItems();
