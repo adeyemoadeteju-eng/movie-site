@@ -2648,3 +2648,35 @@ body{background:#101113}
 
 .ao-webtorrent-item-actions{display:flex;flex:none;align-items:center;gap:10px}.ao-webtorrent-item-actions button:disabled{opacity:.35;cursor:not-allowed}
 @media(max-width:700px){.ao-webtorrent-item-actions{gap:7px}}
+
+
+/* WebTorrent connection and file controls */
+.ao-webtorrent-connection{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:0 0 18px;padding:13px 16px;border:1px solid #292b30;background:#111318}
+.ao-webtorrent-connection-status{display:flex;align-items:center;gap:10px;min-width:190px}
+.ao-webtorrent-connection-status>div{display:flex;flex-direction:column;gap:4px}
+.ao-webtorrent-connection-status b{color:#e9eaf0;font-size:11px;font-weight:650}
+.ao-webtorrent-connection-status span:not(.ao-webtorrent-status-dot){color:#8d92a0;font-size:9px}
+.ao-webtorrent-status-dot{width:8px;height:8px;flex:none;border-radius:50%;background:#b78b63}
+.ao-webtorrent-status-dot.is-on{background:#73c38b;box-shadow:0 0 10px #73c38b66}
+.ao-webtorrent-tracker-list{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px}
+.ao-webtorrent-tracker-list>span{margin-right:4px;color:#777;font-size:8px;letter-spacing:1px}
+.ao-webtorrent-tracker-list code{padding:5px 7px;border:1px solid #30323b;border-radius:4px;background:#171923;color:#a9a4d5;font-size:8px}
+.ao-webtorrent-import-actions{display:flex;flex-wrap:wrap;gap:7px}
+.ao-webtorrent-file-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 9px;border:1px solid #252730;background:#151619}
+.ao-webtorrent-file-name{display:flex;min-width:0;flex:1;flex-direction:column;gap:4px}
+.ao-webtorrent-file-name b{overflow:hidden;color:#ccc;font-size:9px;font-weight:550;text-overflow:ellipsis;white-space:nowrap}
+.ao-webtorrent-file-name small{color:#888;font-size:8px}
+.ao-webtorrent-file-actions{display:flex;flex:none;gap:6px}
+.ao-webtorrent-file-actions button{padding:6px 9px;border:1px solid #454151;border-radius:4px;background:#201e2a;color:#d8d3f4;font-size:8px;font-weight:650;cursor:pointer}
+.ao-webtorrent-file-actions button:hover:not(:disabled){border-color:#8177be;background:#292538}
+.ao-webtorrent-file-actions button:disabled{opacity:.35;cursor:not-allowed}
+.ao-webtorrent-import-actions button:disabled{opacity:.4;cursor:not-allowed}
+@media(max-width:700px){
+  .ao-webtorrent-connection{align-items:flex-start;flex-direction:column}
+  .ao-webtorrent-tracker-list{justify-content:flex-start}
+  .ao-webtorrent-import-actions{width:100%}
+  .ao-webtorrent-import-actions button{flex:1}
+  .ao-webtorrent-file-row{align-items:flex-start;flex-direction:column}
+  .ao-webtorrent-file-actions{width:100%}
+  .ao-webtorrent-file-actions button{flex:1}
+}
