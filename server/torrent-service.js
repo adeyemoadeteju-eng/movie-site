@@ -249,6 +249,7 @@ function cleanupDownload(id) {
   clearTimeout(job.timer);
   downloads.delete(id);
   destroyTorrent(job.torrent);
+  try { job.client?.destroy(() => {}); } catch {}
 }
 
 async function startDownload(user, payload) {
