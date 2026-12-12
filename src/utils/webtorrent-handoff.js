@@ -194,10 +194,20 @@ export function queueTorrentSource(value, label, organization = {}) {
     };
 
     if (duplicate) {
-      if (!duplicate.organization?.title && context.title) {
-        duplicate.organization = context;
-        localStorage.setItem(WEBTORRENT_QUEUE_KEY, JSON.stringify(queue));
-      }
+      const previous = duplicate.organization && typeof duplicate.organization === 'object'
+        ? duplicate.organization
+        : {};
+      duplicate.organization = {
+        ...context,
+        ...previous,
+        ...(context.animeId ? { animeId: context.animeId } : {}),
+        ...(context.episode ? { episode: context.episode } : {}),
+        ...(context.season ? { season: context.season } : {}),
+        ...(context.audioLanguages?.length && !previous.audioLanguages?.length
+          ? { audioLanguages: context.audioLanguages }
+          : {})
+      };
+      localStorage.setItem(WEBTORRENT_QUEUE_KEY, JSON.stringify(queue));
       return { ok: true, duplicate: true, entry: duplicate };
     }
 
