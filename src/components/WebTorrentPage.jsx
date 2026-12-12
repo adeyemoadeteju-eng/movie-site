@@ -1,81 +1,798 @@
-import React,{useCallback,useEffect,useRef,useState} from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import WebTorrent from 'webtorrent';
 
-const STORAGE_KEY='aniorbit-webtorrent-queue-v1';
-const PREVIOUS_LINKS=[
- {id:'previous-sintel',name:'Sintel',source:'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel'},
- {id:'previous-bunny',name:'Big Buck Bunny',source:'https://webtorrent.io/torrents/big-buck-bunny.torrent'},
- {id:'previous-tears',name:'Tears of Steel',source:'https://webtorrent.io/torrents/tears-of-steel.torrent'}
+const STORAGE_KEY = 'aniorbit-webtorrent-queue-v1';
+const WEBRTC_TRACKERS = [
+  'wss://tracker.btorrent.xyz',
+  'wss://tracker.fastcast.nz',
+  'wss://tracker.openwebtorrent.com'
 ];
-const readSaved=()=>{try{const raw=localStorage.getItem(STORAGE_KEY);if(raw===null)return PREVIOUS_LINKS;const value=JSON.parse(raw);return Array.isArray(value)?value.filter(x=>x&&typeof x.source==='string'&&!x.source.startsWith('upload:')):PREVIOUS_LINKS}catch{return PREVIOUS_LINKS}};
-const saveQueue=items=>{try{localStorage.setItem(STORAGE_KEY,JSON.stringify(items.filter(x=>!x.source.startsWith('upload:')).map(({id,name,source})=>({id,name,source}))))}catch{}};
-const bytes=value=>{const n=Number(value)||0;if(n<1)return '0 B';const units=['B','KB','MB','GB','TB'];const i=Math.min(4,Math.floor(Math.log(n)/Math.log(1024)));return (n/1024**i).toFixed(i?1:0)+' '+units[i]};
-const speed=value=>bytes(value)+'/s';
-const makeId=()=>Math.random().toString(36).slice(2)+Date.now().toString(36);
-const parseLinks=value=>String(value||'').split(/[\n\r]+/).map(v=>v.trim()).filter(v=>/^(magnet:\?|https?:\/\/)/i.test(v));
+const SAMPLE_TORRENTS = [
+  { name: 'Sintel · public sample', source: 'https://webtorrent.io/torrents/sintel.torrent' },
+  { name: 'Big Buck Bunny · public sample', source: 'https://webtorrent.io/torrents/big-buck-bunny.torrent' },
+  { name: 'Tears of Steel · public sample', source: 'https://webtorrent.io/torrents/tears-of-steel.torrent' }
+];
 
-export default function WebTorrentPage({Header,Footer}){
- const clientRef=useRef(null),torrentsRef=useRef(new Map()),videoRef=useRef(null),uploadRef=useRef(null),timerRef=useRef(null);
- const [items,setItems]=useState(()=>readSaved().map(x=>({...x,status:'Queued',progress:0,downloadSpeed:0,uploadSpeed:0,peers:0,files:[],error:''})));
- const [input,setInput]=useState(''),[engineReady,setEngineReady]=useState(false),[message,setMessage]=useState('Starting browser torrent engine…'),[active,setActive]=useState(null);
- const patch=(id,values)=>setItems(current=>current.map(item=>item.id===id?{...item,...values}:item));
- const persist=next=>saveQueue(next);
- const attachTorrent=(id,torrent,label)=>{
-  torrentsRef.current.set(id,torrent);
-  torrent.on('warning',error=>patch(id,{error:String(error.message||error)}));
-  torrent.on('error',error=>patch(id,{status:'Error',error:String(error.message||error)}));
-  torrent.on('done',()=>patch(id,{status:'Complete',progress:100}));
-  torrent.on('wire',()=>patch(id,{peers:torrent.numPeers||0}));
-  const updateFiles=()=>patch(id,{name:torrent.name||label,files:(torrent.files||[]).map((file,index)=>({name:file.name,length:file.length,index})),status:torrent.done?'Complete':torrent.numPeers?'Downloading':'Searching for peers'});
-  if(torrent.ready)updateFiles();else torrent.once('ready',updateFiles);
- };
- useEffect(()=>{
-  let alive=true;
-  try{
-   const client=new WebTorrent();clientRef.current=client;setEngineReady(true);
-   const saved=readSaved();
-   saved.forEach(item=>{
-    try{const torrent=client.add(item.source,{},t=>attachTorrent(item.id,t,item.name));torrentsRef.current.set(item.id,torrent);}catch(error){patch(item.id,{status:'Error',error:String(error.message||error)});}
-   });
-   setMessage(saved.length?'Restoring '+saved.length+' saved torrent'+(saved.length===1?'':'s')+'…':'Ready · WebRTC browser peers');
-   timerRef.current=window.setInterval(()=>{if(!alive)return;setItems(current=>current.map(item=>{const t=torrentsRef.current.get(item.id);return t?{...item,progress:Math.round((t.progress||0)*1000)/10,downloadSpeed:t.downloadSpeed||0,uploadSpeed:t.uploadSpeed||0,peers:t.numPeers||0,status:t.done?'Complete':t.paused?'Paused':t.numPeers?'Downloading':'Searching for peers'}:item;}));},1000);
-  }catch(error){setMessage('WebTorrent could not start: '+error.message);}
-  return()=>{alive=false;if(timerRef.current)window.clearInterval(timerRef.current);try{clientRef.current?.destroy(()=>{});}catch{}clientRef.current=null;torrentsRef.current.clear();};
- },[]);
- const addSource=useCallback((source,name)=>{
-  const client=clientRef.current;if(!client)return false;
-  const id=makeId(),label=name||source.split(/[?&]/)[0].split('/').pop()||'Torrent';
-  const entry={id,name:label,source,status:'Connecting',progress:0,downloadSpeed:0,uploadSpeed:0,peers:0,files:[],error:''};
-  setItems(current=>{const next=[entry,...current];persist(next);return next;});
-  try{const torrent=client.add(source,{},t=>attachTorrent(id,t,label));torrentsRef.current.set(id,torrent);return true;}
-  catch(error){patch(id,{status:'Error',error:String(error.message||error)});return false;}
- },[]);
- const addMany=()=>{
-  const links=parseLinks(input);if(!links.length){setMessage('Paste one or more magnet links or direct .torrent URLs, one per line.');return;}
-  let count=0;for(const link of links){if(items.some(item=>item.source===link))continue;if(addSource(link))count++;}
-  setInput('');setMessage(count?'Added '+count+' torrent'+(count===1?'':'s')+' to the queue.':'Those links are already queued or could not be added.');
- };
- const addFiles=async event=>{
-  const files=Array.from(event.target.files||[]);let count=0;
-  for(const file of files){try{const buffer=await file.arrayBuffer(),id=makeId(),label=file.name.replace(/\.torrent$/i,'')||'Torrent';const entry={id,name:label,source:'upload:'+file.name,status:'Connecting',progress:0,downloadSpeed:0,uploadSpeed:0,peers:0,files:[],error:''};setItems(current=>[entry,...current]);const torrent=clientRef.current.add(new Uint8Array(buffer),{},t=>attachTorrent(id,t,label));torrentsRef.current.set(id,torrent);count++;}catch(error){setMessage('Could not add '+file.name+': '+error.message);}}
-  if(count)setMessage('Added '+count+' uploaded torrent file'+(count===1?'':'s')+'. Uploaded .torrent files need to be selected again after a refresh.');
-  event.target.value='';
- };
- const togglePause=id=>{const torrent=torrentsRef.current.get(id);if(!torrent)return;if(torrent.paused){torrent.resume();patch(id,{status:'Searching for peers'});}else{torrent.pause();patch(id,{status:'Paused'});}};
- const remove=id=>{const torrent=torrentsRef.current.get(id);try{torrent?.destroy();}catch{}torrentsRef.current.delete(id);setItems(current=>{const next=current.filter(item=>item.id!==id);persist(next);return next;});if(active?.id===id)stop();};
- function stop(){if(videoRef.current){videoRef.current.pause();videoRef.current.removeAttribute('src');videoRef.current.load();}setActive(null);}
- const play=(item,file)=>{const torrent=torrentsRef.current.get(item.id),target=torrent?.files?.[file.index];if(!target){setMessage('Torrent is still loading its file list.');return;}setActive({id:item.id,name:file.name,torrentName:item.name});try{target.renderTo(videoRef.current,{autoplay:true});}catch(error){setMessage('Could not play this file: '+error.message);}};
- const totalDown=items.reduce((sum,x)=>sum+(x.downloadSpeed||0),0),totalUp=items.reduce((sum,x)=>sum+(x.uploadSpeed||0),0);
- const completed=items.filter(x=>x.status==='Complete').length;
- const removeCompleted=()=>items.filter(x=>x.status==='Complete').forEach(x=>remove(x.id));
- return <><Header showSearch={false}/><main className="ao-webtorrent-page">
-  <header className="ao-webtorrent-heading"><div><span className="ao-webtorrent-kicker">PERSONAL MEDIA · BROWSER TORRENT CLIENT</span><h1>WebTorrent</h1><p>Import your collection in batches, manage the queue, and play compatible videos inside AniOrbit.</p></div><span className={'ao-webtorrent-engine '+(engineReady?'is-ready':'')}><i/>{engineReady?'ENGINE READY':'ENGINE STARTING'}</span></header>
-  <section className="ao-webtorrent-stats"><div><span>QUEUE</span><b>{items.length}</b></div><div><span>ACTIVE PEERS</span><b>{items.reduce((sum,x)=>sum+(x.peers||0),0)}</b></div><div><span>DOWNLOAD</span><b>{speed(totalDown)}</b></div><div><span>UPLOAD</span><b>{speed(totalUp)}</b></div><div><span>COMPLETE</span><b>{completed}</b></div></section>
-  <section className="ao-webtorrent-panel"><div className="ao-webtorrent-panel-head"><div><span className="ao-webtorrent-eyebrow">BULK IMPORT</span><h2>Add torrents</h2></div><button type="button" className="ao-webtorrent-secondary" onClick={()=>uploadRef.current?.click()}>Upload .torrent files</button><input ref={uploadRef} type="file" accept=".torrent,application/x-bittorrent" multiple hidden onChange={addFiles}/></div><textarea value={input} onChange={e=>setInput(e.target.value)} placeholder={'Paste as many magnet links or direct .torrent URLs as you want — one per line'} aria-label="Torrent links"/><div className="ao-webtorrent-add-row"><span>Paste a whole list at once, or select multiple .torrent files.</span><button type="button" disabled={!engineReady} onClick={addMany}>Add all to queue</button></div><p className="ao-webtorrent-status" role="status">{message}</p></section>
-  <section className="ao-webtorrent-panel"><div className="ao-webtorrent-panel-head"><div><span className="ao-webtorrent-eyebrow">YOUR COLLECTION</span><h2>Queue <small>{items.length} torrents</small></h2></div><button type="button" className="ao-webtorrent-text-button" onClick={removeCompleted} disabled={!completed}>Remove completed</button></div>
-   {!items.length?<div className="ao-webtorrent-empty"><span>◈</span><b>Your queue is empty</b><p>Paste multiple links or upload torrent files to begin.</p></div>:<div className="ao-webtorrent-list">{items.map(item=><article className="ao-webtorrent-item" key={item.id}><div className="ao-webtorrent-item-main"><div className="ao-webtorrent-torrent-icon">◈</div><div className="ao-webtorrent-item-copy"><b>{item.name}</b><span>{item.status}{item.peers?' · '+item.peers+' peers':''}{item.error?' · '+item.error:''}</span><div className="ao-webtorrent-progress"><i style={{width:item.progress+'%'}}/></div><small>{item.progress.toFixed(1)}% · ↓ {speed(item.downloadSpeed)} · ↑ {speed(item.uploadSpeed)}</small></div><div className="ao-webtorrent-item-actions"><button type="button" className="ao-webtorrent-remove" onClick={()=>togglePause(item.id)} disabled={!torrentsRef.current.has(item.id)}>{item.status==='Paused'?'Resume':'Pause'}</button><button type="button" className="ao-webtorrent-remove" onClick={()=>remove(item.id)}>Remove</button></div></div>{item.files.length>0&&<div className="ao-webtorrent-files"><span>FILES ({item.files.length})</span>{item.files.map(file=><button type="button" key={file.index} onClick={()=>play(item,file)}><span>{file.name}</span><small>{bytes(file.length)} · Play</small></button>)}</div>}</article>)}</div>}
-  </section>
-  <section className="ao-webtorrent-panel"><div className="ao-webtorrent-panel-head"><div><span className="ao-webtorrent-eyebrow">IN-APP PLAYER</span><h2>{active?.name||'Now playing'}</h2></div>{active&&<button type="button" className="ao-webtorrent-secondary" onClick={stop}>Stop playback</button>}</div><video ref={videoRef} controls playsInline className="ao-webtorrent-video"/><p className="ao-webtorrent-player-note">{active?'Playing from '+active.torrentName:'Select a video file from the queue to play it here.'}</p></section>
-  <p className="ao-webtorrent-footnote">The queue is saved in this browser. Uploaded .torrent files must be reselected after a refresh. WebTorrent connects to WebRTC-capable peers; standard BitTorrent-only peers may not connect.</p>
- </main><Footer/></>;
+const emptyQueue = () => [];
+const readSaved = () => {
+  try {
+    const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    if (!Array.isArray(value)) return emptyQueue();
+    return value.filter(item =>
+      item &&
+      typeof item.id === 'string' &&
+      typeof item.name === 'string' &&
+      typeof item.source === 'string' &&
+      !item.source.startsWith('upload:')
+    );
+  } catch {
+    return emptyQueue();
+  }
+};
+const persistQueue = items => {
+  try {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify(
+        items
+          .filter(item => item.source && !item.source.startsWith('upload:'))
+          .map(({ id, name, source }) => ({ id, name, source }))
+      )
+    );
+  } catch {
+    // Browsers may disable or limit local storage. The active queue still works.
+  }
+};
+const bytes = value => {
+  const number = Number(value) || 0;
+  if (number < 1) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const index = Math.min(units.length - 1, Math.floor(Math.log(number) / Math.log(1024)));
+  return (number / Math.pow(1024, index)).toFixed(index ? 1 : 0) + ' ' + units[index];
+};
+const speed = value => bytes(value) + '/s';
+const makeId = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
+const displayName = source => {
+  if (/^magnet:/i.test(source)) {
+    try {
+      return new URL(source).searchParams.get('dn') || 'Magnet torrent';
+    } catch {
+      return 'Magnet torrent';
+    }
+  }
+  try {
+    return decodeURIComponent(new URL(source).pathname.split('/').pop() || 'Torrent URL');
+  } catch {
+    return 'Torrent URL';
+  }
+};
+const sourceIdentity = source => {
+  if (/^magnet:/i.test(source)) {
+    try {
+      return new URL(source).searchParams.get('xt')?.toLowerCase() || source;
+    } catch {
+      return source;
+    }
+  }
+  try {
+    const url = new URL(source);
+    url.hash = '';
+    return url.href;
+  } catch {
+    return source;
+  }
+};
+const parseInputs = value => {
+  const lines = String(value || '')
+    .split(/[\n\r]+/)
+    .map(line => line.trim())
+    .filter(Boolean);
+  const found = new Map();
+
+  for (const line of lines) {
+    if (/^magnet:\?/i.test(line)) {
+      try {
+        const url = new URL(line);
+        const exactTopic = url.searchParams.get('xt') || '';
+        if (!/^urn:btih:[a-f0-9]{40}$/i.test(exactTopic) &&
+            !/^urn:btmh:[a-z0-9]+:[a-z0-9]+$/i.test(exactTopic)) continue;
+        found.set(sourceIdentity(line), line);
+      } catch {
+        // Ignore malformed magnet URIs.
+      }
+      continue;
+    }
+
+    try {
+      const url = new URL(line);
+      if (url.protocol === 'https:' || url.protocol === 'http:') {
+        found.set(sourceIdentity(line), line);
+      }
+    } catch {
+      // Ignore anything that is not a magnet URI or HTTP(S) URL.
+    }
+  }
+
+  return [...found.values()];
+};
+const isMediaFile = name => /\.(mp4|m4v|webm|ogv|ogg|mp3|m4a|aac|wav|flac|mov)$/i.test(name);
+const safeFileName = name => String(name || 'download').split(/[\\/]/).pop() || 'download';
+
+async function waitForActiveWorker(registration) {
+  let worker = registration.active || registration.waiting || registration.installing;
+  if (!worker) throw new Error('The WebTorrent service worker could not be found.');
+
+  if (worker.state !== 'activated') {
+    await new Promise((resolve, reject) => {
+      const timeout = window.setTimeout(() => {
+        worker.removeEventListener('statechange', onStateChange);
+        reject(new Error('The browser service worker did not activate in time.'));
+      }, 20000);
+
+      const onStateChange = () => {
+        if (worker.state === 'activated') {
+          window.clearTimeout(timeout);
+          worker.removeEventListener('statechange', onStateChange);
+          resolve();
+        } else if (worker.state === 'redundant') {
+          window.clearTimeout(timeout);
+          worker.removeEventListener('statechange', onStateChange);
+          reject(new Error('The browser marked the WebTorrent service worker as redundant.'));
+        }
+      };
+
+      worker.addEventListener('statechange', onStateChange);
+      onStateChange();
+    });
+  }
+
+  worker = registration.active || worker;
+  if (worker.state !== 'activated') {
+    throw new Error('The WebTorrent service worker is not active.');
+  }
+  return registration;
+}
+
+export default function WebTorrentPage({ Header, Footer }) {
+  const [items, setItems] = useState(readSaved);
+  const itemsRef = useRef(items);
+  const clientRef = useRef(null);
+  const serverRef = useRef(null);
+  const torrentsRef = useRef(new Map());
+  const videoRef = useRef(null);
+  const activeFileRef = useRef(null);
+  const uploadRef = useRef(null);
+  const timerRef = useRef(null);
+
+  const [input, setInput] = useState('');
+  const [engineReady, setEngineReady] = useState(false);
+  const [serverReady, setServerReady] = useState(false);
+  const [webrtcSupported, setWebrtcSupported] = useState(false);
+  const [message, setMessage] = useState('Starting the browser torrent engine…');
+  const [active, setActive] = useState(null);
+  const [busyDownloads, setBusyDownloads] = useState({});
+
+  const updateItems = updater => {
+    const next = typeof updater === 'function' ? updater(itemsRef.current) : updater;
+    itemsRef.current = next;
+    setItems(next);
+    return next;
+  };
+
+  const patch = (id, values) => {
+    updateItems(current => current.map(item => item.id === id ? { ...item, ...values } : item));
+  };
+
+  const attachTorrent = (id, torrent, label) => {
+    torrentsRef.current.set(id, torrent);
+
+    torrent.on('warning', error => {
+      patch(id, { error: String(error?.message || error) });
+    });
+    torrent.on('error', error => {
+      patch(id, {
+        status: 'Error',
+        error: String(error?.message || error)
+      });
+    });
+    torrent.on('done', () => {
+      patch(id, { status: 'Complete', progress: 100, downloadSpeed: 0 });
+    });
+    torrent.on('wire', () => {
+      patch(id, { peers: Number(torrent.numPeers) || 0 });
+    });
+    torrent.on('noPeers', () => {
+      if (!torrent.paused && !torrent.done) {
+        patch(id, { status: 'Waiting for WebRTC peers' });
+      }
+    });
+
+    const updateFiles = () => {
+      const files = (torrent.files || []).map((file, index) => ({
+        index,
+        name: file.path || file.name || ('File ' + (index + 1)),
+        size: Number(file.length) || 0,
+        type: file.type || 'application/octet-stream'
+      }));
+      patch(id, {
+        name: torrent.name || label,
+        files,
+        status: torrent.done ? 'Complete' : (torrent.numPeers ? 'Connected' : 'Searching for WebRTC peers'),
+        error: ''
+      });
+    };
+
+    if (torrent.ready) updateFiles();
+    else torrent.once('ready', updateFiles);
+  };
+
+  const bootEngine = useCallback(async () => {
+    if (!WebTorrent.WEBRTC_SUPPORT) {
+      throw new Error('This browser does not expose WebRTC. Use an up-to-date browser over HTTPS.');
+    }
+
+    setWebrtcSupported(true);
+
+    const client = new WebTorrent({
+      dht: false,
+      lsd: false,
+      natUpnp: false,
+      natPmp: false,
+      utp: false,
+      maxConns: 24,
+      tracker: { announce: WEBRTC_TRACKERS }
+    });
+
+    clientRef.current = client;
+    client.on('error', error => {
+      setEngineReady(false);
+      setMessage('Torrent client error: ' + String(error?.message || error));
+    });
+
+    let streamServer = null;
+    try {
+      if (!('serviceWorker' in navigator) || !window.isSecureContext) {
+        throw new Error('Service Workers require HTTPS (or localhost) in this browser.');
+      }
+
+      const basePath = new URL(import.meta.env.BASE_URL || '/', window.location.origin);
+      const workerUrl = new URL('webtorrent-sw.js', basePath).href;
+      const registration = await navigator.serviceWorker.register(workerUrl, {
+        scope: basePath.pathname
+      });
+      await waitForActiveWorker(registration);
+      streamServer = client.createServer({
+        controller: registration,
+        origin: window.location.origin
+      });
+      serverRef.current = streamServer;
+      setServerReady(true);
+    } catch (error) {
+      setServerReady(false);
+      setMessage('Torrent engine is available, but browser streaming could not start: ' + String(error?.message || error));
+    }
+
+    const saved = readSaved();
+    for (const item of saved) {
+      if (torrentsRef.current.has(item.id)) continue;
+      try {
+        const torrent = client.add(item.source);
+        attachTorrent(item.id, torrent, item.name);
+      } catch (error) {
+        patch(item.id, { status: 'Error', error: String(error?.message || error) });
+      }
+    }
+
+    setEngineReady(true);
+    if (streamServer) {
+      setMessage('Ready · WebRTC enabled · WebSocket trackers configured');
+    } else {
+      setMessage('Torrent engine ready. Streaming needs a secure page and an active Service Worker.');
+    }
+
+    timerRef.current = window.setInterval(() => {
+      setItems(current => {
+        const next = current.map(item => {
+          const torrent = torrentsRef.current.get(item.id);
+          if (!torrent) return item;
+          if (item.status === 'Error') return item;
+
+          const status = torrent.done
+            ? 'Complete'
+            : torrent.paused
+              ? 'Paused'
+              : !torrent.ready
+                ? 'Fetching metadata'
+                : torrent.numPeers
+                  ? 'Downloading · ' + torrent.numPeers + ' WebRTC peer' + (torrent.numPeers === 1 ? '' : 's')
+                  : 'Searching for WebRTC peers';
+
+          return {
+            ...item,
+            progress: Math.max(0, Math.min(100, Number(torrent.progress || 0) * 100)),
+            downloadSpeed: Number(torrent.downloadSpeed) || 0,
+            uploadSpeed: Number(torrent.uploadSpeed) || 0,
+            peers: Number(torrent.numPeers) || 0,
+            status: item.status === 'Complete' && torrent.done ? 'Complete' : status
+          };
+        });
+        itemsRef.current = next;
+        return next;
+      });
+    }, 1000);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    (async () => {
+      try {
+        if (!WebTorrent.WEBRTC_SUPPORT) {
+          throw new Error('WebRTC is not available in this browser.');
+        }
+        await bootEngine();
+      } catch (error) {
+        if (!cancelled) {
+          setEngineReady(false);
+          setMessage('WebTorrent could not start: ' + String(error?.message || error));
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (timerRef.current) window.clearInterval(timerRef.current);
+      try {
+        if (serverRef.current) serverRef.current.close();
+      } catch {}
+      serverRef.current = null;
+      try {
+        if (clientRef.current && !clientRef.current.destroyed) {
+          clientRef.current.destroy();
+        }
+      } catch {}
+      clientRef.current = null;
+      torrentsRef.current.clear();
+    };
+  }, [bootEngine]);
+
+  const addSource = (source, name) => {
+    const client = clientRef.current;
+    if (!client || client.destroyed) return false;
+
+    const identity = sourceIdentity(source);
+    if (itemsRef.current.some(item => sourceIdentity(item.source) === identity)) return false;
+
+    const id = makeId();
+    const label = name || displayName(source);
+    const entry = {
+      id,
+      name: label,
+      source,
+      status: 'Connecting',
+      progress: 0,
+      downloadSpeed: 0,
+      uploadSpeed: 0,
+      peers: 0,
+      files: [],
+      error: ''
+    };
+
+    const next = updateItems(current => [entry, ...current]);
+    persistQueue(next);
+
+    try {
+      const torrent = client.add(source);
+      attachTorrent(id, torrent, label);
+      return true;
+    } catch (error) {
+      patch(id, { status: 'Error', error: String(error?.message || error) });
+      return false;
+    }
+  };
+
+  const addMany = () => {
+    const links = parseInputs(input);
+    if (!links.length) {
+      setMessage('Paste valid magnet links or direct HTTP(S) .torrent URLs, one per line.');
+      return;
+    }
+
+    let added = 0;
+    let duplicates = 0;
+    for (const link of links) {
+      if (addSource(link)) added++;
+      else duplicates++;
+    }
+
+    setInput('');
+    setMessage(
+      'Added ' + added + ' torrent' + (added === 1 ? '' : 's') +
+      (duplicates ? ' · skipped ' + duplicates + ' duplicate or unavailable entries' : '') + '.'
+    );
+  };
+
+  const addSamples = () => {
+    let added = 0;
+    for (const sample of SAMPLE_TORRENTS) {
+      if (addSource(sample.source, sample.name)) added++;
+    }
+    setMessage(added
+      ? 'Added ' + added + ' public sample torrent' + (added === 1 ? '' : 's') + '.'
+      : 'The public sample torrents are already in your queue.');
+  };
+
+  const addFiles = async event => {
+    const files = Array.from(event.target.files || []);
+    let added = 0;
+
+    for (const file of files) {
+      try {
+        const buffer = new Uint8Array(await file.arrayBuffer());
+        const id = makeId();
+        const label = file.name.replace(/\.torrent$/i, '') || 'Uploaded torrent';
+        const entry = {
+          id,
+          name: label,
+          source: 'upload:' + file.name,
+          status: 'Connecting',
+          progress: 0,
+          downloadSpeed: 0,
+          uploadSpeed: 0,
+          peers: 0,
+          files: [],
+          error: ''
+        };
+
+        updateItems(current => [entry, ...current]);
+        const torrent = clientRef.current.add(buffer);
+        attachTorrent(id, torrent, label);
+        added++;
+      } catch (error) {
+        setMessage('Could not add ' + file.name + ': ' + String(error?.message || error));
+      }
+    }
+
+    if (added) {
+      setMessage('Added ' + added + ' .torrent file' + (added === 1 ? '' : 's') + '. Re-select uploaded files after refreshing the page.');
+    }
+    event.target.value = '';
+  };
+
+  const togglePause = id => {
+    const torrent = torrentsRef.current.get(id);
+    if (!torrent) return;
+
+    try {
+      if (torrent.paused) {
+        torrent.resume();
+        patch(id, { status: 'Searching for WebRTC peers' });
+      } else {
+        torrent.pause();
+        patch(id, { status: 'Paused', downloadSpeed: 0, uploadSpeed: 0 });
+      }
+    } catch (error) {
+      patch(id, { status: 'Error', error: String(error?.message || error) });
+    }
+  };
+
+  const stopPlayback = () => {
+    try {
+      activeFileRef.current?.deselect();
+    } catch {}
+    activeFileRef.current = null;
+
+    const video = videoRef.current;
+    if (video) {
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    }
+    setActive(null);
+  };
+
+  const removeTorrent = async id => {
+    const torrent = torrentsRef.current.get(id);
+    if (active?.id === id) stopPlayback();
+
+    try {
+      if (torrent && clientRef.current && !clientRef.current.destroyed) {
+        await clientRef.current.remove(torrent);
+      }
+    } catch {
+      try { torrent?.destroy(); } catch {}
+    }
+
+    torrentsRef.current.delete(id);
+    const next = updateItems(current => current.filter(item => item.id !== id));
+    persistQueue(next);
+  };
+
+  const playFile = async (item, file) => {
+    if (!serverReady) {
+      setMessage('Browser streaming is unavailable until the WebTorrent Service Worker is active.');
+      return;
+    }
+
+    const torrent = torrentsRef.current.get(item.id);
+    const target = torrent?.files?.[file.index];
+    const video = videoRef.current;
+
+    if (!target || !video) {
+      setMessage('The selected file is not ready yet.');
+      return;
+    }
+
+    try {
+      stopPlayback();
+      target.select(10);
+      activeFileRef.current = target;
+      setActive({ id: item.id, name: file.name, torrentName: item.name });
+      target.streamTo(video);
+      video.load();
+      const playResult = video.play();
+      if (playResult && typeof playResult.catch === 'function') {
+        playResult.catch(() => {
+          setMessage('Press Play in the player to begin. Browser codec support varies by file format.');
+        });
+      }
+    } catch (error) {
+      setMessage('Could not stream this file: ' + String(error?.message || error));
+    }
+  };
+
+  const downloadFile = async (item, file) => {
+    const torrent = torrentsRef.current.get(item.id);
+    const target = torrent?.files?.[file.index];
+    if (!target) {
+      setMessage('The selected file is not ready yet.');
+      return;
+    }
+
+    setBusyDownloads(current => ({ ...current, [item.id + ':' + file.index]: true }));
+    try {
+      const suggestedName = safeFileName(file.name);
+
+      if (typeof window.showSaveFilePicker === 'function') {
+        const handle = await window.showSaveFilePicker({ suggestedName });
+        const writable = await handle.createWritable();
+        await target.stream().pipeTo(writable);
+        setMessage('Saved ' + suggestedName + '.');
+      } else if (serverReady) {
+        const anchor = document.createElement('a');
+        anchor.href = target.streamURL;
+        anchor.download = suggestedName;
+        anchor.rel = 'noopener';
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setMessage('Started browser download for ' + suggestedName + '.');
+      } else {
+        throw new Error('This browser needs the File System Access API or the WebTorrent streaming Service Worker to save files.');
+      }
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        setMessage('Download cancelled.');
+      } else {
+        setMessage('Download failed: ' + String(error?.message || error));
+      }
+    } finally {
+      setBusyDownloads(current => ({ ...current, [item.id + ':' + file.index]: false }));
+    }
+  };
+
+  const totalDown = items.reduce((sum, item) => sum + (item.downloadSpeed || 0), 0);
+  const totalUp = items.reduce((sum, item) => sum + (item.uploadSpeed || 0), 0);
+  const totalPeers = items.reduce((sum, item) => sum + (item.peers || 0), 0);
+  const completed = items.filter(item => item.status === 'Complete').length;
+
+  const clearCompleted = async () => {
+    const ids = items.filter(item => item.status === 'Complete').map(item => item.id);
+    for (const id of ids) await removeTorrent(id);
+  };
+
+  return (
+    <>
+      <Header showSearch={false} />
+      <main className="ao-webtorrent-page">
+        <header className="ao-webtorrent-heading">
+          <div>
+            <span className="ao-webtorrent-kicker">PERSONAL MEDIA · BROWSER TORRENT CLIENT</span>
+            <h1>WebTorrent</h1>
+            <p>Import a batch, connect to WebRTC peers, stream compatible media, or save files directly from your browser.</p>
+          </div>
+          <span className={'ao-webtorrent-engine ' + (engineReady ? 'is-ready' : '')}>
+            <i />
+            {engineReady ? 'ENGINE READY' : 'ENGINE STARTING'}
+          </span>
+        </header>
+
+        <section className="ao-webtorrent-connection">
+          <div className="ao-webtorrent-connection-status">
+            <span className={'ao-webtorrent-status-dot ' + (webrtcSupported ? 'is-on' : '')} />
+            <div>
+              <b>{webrtcSupported ? 'WebRTC supported' : 'Checking WebRTC support'}</b>
+              <span>{serverReady ? 'Browser streaming service is active.' : 'Streaming service is initializing.'}</span>
+            </div>
+          </div>
+          <div className="ao-webtorrent-tracker-list">
+            <span>WEBRTC TRACKERS</span>
+            {WEBRTC_TRACKERS.map(tracker => <code key={tracker}>{tracker}</code>)}
+          </div>
+        </section>
+
+        <section className="ao-webtorrent-stats">
+          <div><span>QUEUE</span><b>{items.length}</b></div>
+          <div><span>WEBRTC PEERS</span><b>{totalPeers}</b></div>
+          <div><span>DOWNLOAD</span><b>{speed(totalDown)}</b></div>
+          <div><span>UPLOAD</span><b>{speed(totalUp)}</b></div>
+          <div><span>COMPLETE</span><b>{completed}</b></div>
+        </section>
+
+        <section className="ao-webtorrent-panel">
+          <div className="ao-webtorrent-panel-head">
+            <div>
+              <span className="ao-webtorrent-eyebrow">BULK IMPORT</span>
+              <h2>Add torrents</h2>
+            </div>
+            <div className="ao-webtorrent-import-actions">
+              <button type="button" className="ao-webtorrent-secondary" onClick={addSamples} disabled={!engineReady}>
+                Add public samples
+              </button>
+              <button type="button" className="ao-webtorrent-secondary" onClick={() => uploadRef.current?.click()} disabled={!engineReady}>
+                Upload .torrent files
+              </button>
+              <input
+                ref={uploadRef}
+                type="file"
+                accept=".torrent,application/x-bittorrent"
+                multiple
+                hidden
+                onChange={addFiles}
+              />
+            </div>
+          </div>
+          <textarea
+            value={input}
+            onChange={event => setInput(event.target.value)}
+            placeholder={'Paste multiple magnet links or direct .torrent URLs — one per line'}
+            aria-label="Torrent links"
+          />
+          <div className="ao-webtorrent-add-row">
+            <span>Duplicate info hashes are skipped. Uploaded .torrent files are temporary for this browser session.</span>
+            <button type="button" disabled={!engineReady || !input.trim()} onClick={addMany}>Add all to queue</button>
+          </div>
+          <p className="ao-webtorrent-status" role="status" aria-live="polite">{message}</p>
+        </section>
+
+        <section className="ao-webtorrent-panel">
+          <div className="ao-webtorrent-panel-head">
+            <div>
+              <span className="ao-webtorrent-eyebrow">YOUR COLLECTION</span>
+              <h2>Queue <small>{items.length} torrents</small></h2>
+            </div>
+            <button
+              type="button"
+              className="ao-webtorrent-text-button"
+              onClick={clearCompleted}
+              disabled={!completed}
+            >
+              Remove completed
+            </button>
+          </div>
+
+          {!items.length ? (
+            <div className="ao-webtorrent-empty">
+              <span>◈</span>
+              <b>Your queue is empty</b>
+              <p>Paste magnet links, upload .torrent files, or add the public sample torrents.</p>
+            </div>
+          ) : (
+            <div className="ao-webtorrent-list">
+              {items.map(item => (
+                <article className="ao-webtorrent-item" key={item.id}>
+                  <div className="ao-webtorrent-item-main">
+                    <div className="ao-webtorrent-torrent-icon">◈</div>
+                    <div className="ao-webtorrent-item-copy">
+                      <b title={item.name}>{item.name}</b>
+                      <span>
+                        {item.status}
+                        {item.peers ? ' · ' + item.peers + ' peers' : ''}
+                        {item.error ? ' · ' + item.error : ''}
+                      </span>
+                      <div className="ao-webtorrent-progress">
+                        <i style={{ width: item.progress + '%' }} />
+                      </div>
+                      <small>
+                        {item.progress.toFixed(1)}% · ↓ {speed(item.downloadSpeed)} · ↑ {speed(item.uploadSpeed)}
+                      </small>
+                    </div>
+                    <div className="ao-webtorrent-item-actions">
+                      <button
+                        type="button"
+                        className="ao-webtorrent-remove"
+                        onClick={() => togglePause(item.id)}
+                        disabled={!torrentsRef.current.has(item.id) || item.status === 'Error'}
+                      >
+                        {item.status === 'Paused' ? 'Resume' : 'Pause'}
+                      </button>
+                      <button type="button" className="ao-webtorrent-remove" onClick={() => removeTorrent(item.id)}>
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+
+                  {item.files.length > 0 && (
+                    <div className="ao-webtorrent-files">
+                      <span>FILES ({item.files.length})</span>
+                      {item.files.map(file => (
+                        <div className="ao-webtorrent-file-row" key={file.index}>
+                          <div className="ao-webtorrent-file-name">
+                            <b title={file.name}>{file.name}</b>
+                            <small>{bytes(file.size)}</small>
+                          </div>
+                          <div className="ao-webtorrent-file-actions">
+                            {isMediaFile(file.name) && (
+                              <button
+                                type="button"
+                                onClick={() => playFile(item, file)}
+                                disabled={!serverReady}
+                              >
+                                Play
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => downloadFile(item, file)}
+                              disabled={Boolean(busyDownloads[item.id + ':' + file.index])}
+                            >
+                              {busyDownloads[item.id + ':' + file.index] ? 'Saving…' : 'Download'}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="ao-webtorrent-panel">
+          <div className="ao-webtorrent-panel-head">
+            <div>
+              <span className="ao-webtorrent-eyebrow">IN-APP PLAYER</span>
+              <h2>{active?.name || 'Now playing'}</h2>
+            </div>
+            {active && (
+              <button type="button" className="ao-webtorrent-secondary" onClick={stopPlayback}>
+                Stop playback
+              </button>
+            )}
+          </div>
+          <video
+            ref={videoRef}
+            controls
+            playsInline
+            preload="metadata"
+            className="ao-webtorrent-video"
+            onError={() => setMessage('Playback failed. This browser may not support the file container or video codec. Try downloading the file instead.')}
+          />
+          <p className="ao-webtorrent-player-note">
+            {active
+              ? 'Streaming ' + active.name + ' from ' + active.torrentName + '. The browser buffers the requested portions as they arrive.'
+              : 'Choose Play beside a compatible media file. MP4 and WebM are the safest browser formats; MKV/HEVC support varies by device.'}
+          </p>
+        </section>
+
+        <p className="ao-webtorrent-footnote">
+          The queue is saved in this browser; uploaded .torrent files must be selected again after a refresh.
+          WebTorrent in browsers connects to WebRTC-capable peers through WebSocket trackers. Regular BitTorrent-only peers cannot connect.
+          Transfers still use your device’s network and local browser storage; this is not a remote/cloud downloader.
+        </p>
+      </main>
+      <Footer />
+    </>
+  );
 }
