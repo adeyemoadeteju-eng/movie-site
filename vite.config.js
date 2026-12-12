@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
+import { fileURLToPath } from 'node:url'
 
 // Netlify publishes the Vite output at the domain root, even for deploy previews.
 // GitHub Pages is hosted under /movie-site/, so give that path only to GitHub Actions
@@ -19,6 +20,7 @@ export default defineConfig({
   resolve: {
     alias: {
       events: 'events/',
+      'bittorrent-dht': fileURLToPath(new URL('./src/shims/bittorrent-dht.js', import.meta.url)),
     },
   },
   // Keep output syntax conservative for the built-in browsers on older Smart TVs.
