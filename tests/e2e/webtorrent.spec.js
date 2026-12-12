@@ -178,6 +178,67 @@ test('anime episode magnet links carry the correct title and episode into AniOrb
   });
 });
 
+test('episode Download selects the imported English torrent for that title and episode', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('aniorbit-webtorrent-queue-v1', JSON.stringify([{
+      id: 'library-sample-episode',
+      name: 'Sample Anime S01E02 1080p ENG AAC',
+      source: 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sample+Anime+S01E02+1080p+ENG+AAC',
+      availability: 'checking',
+      organization: {
+        title: 'Sample Anime',
+        season: 1,
+        episode: 2,
+        mediaType: 'episode',
+        audioLanguages: ['English']
+      }
+    }]));
+  });
+
+  await page.route('**/anime-api-jqpp.onrender.com/**', async route => {
+    const url = new URL(route.request().url());
+    let body = {};
+    if (url.pathname === '/anime/info/123') {
+      body = {
+        id: 123,
+        idMal: 456,
+        title: { english: 'Sample Anime', romaji: 'Sample Anime' },
+        format: 'TV',
+        episodes: 2,
+        seasonYear: 2025,
+        status: 'FINISHED',
+        genres: ['Adventure'],
+        studios: { nodes: [] },
+        coverImage: { extraLarge: '', large: '' },
+        recommendations: { nodes: [] },
+        relations: { edges: [] }
+      };
+    } else if (url.pathname === '/anime/episodes/123') {
+      body = { providers: { sample: { episodes: { sub: [{ number: 1, title: 'Pilot' }, { number: 2, title: 'Second Episode' }], dub: [] } } } };
+    } else if (url.pathname === '/anime/anime/123/characters') {
+      body = { characters: [] };
+    } else if (url.pathname === '/anime/dub-finder/123') {
+      body = { status: 'no_listings', providers: [] };
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+
+  await page.goto('/movie-site/#/anime/123');
+  await expect(page.getByRole('heading', { name: 'Sample Anime' })).toBeVisible();
+  await page.getByRole('button', { name: 'Download', exact: true }).nth(1).click();
+  await expect(page).toHaveURL(/#\/webtorrent\?autodownload=/);
+
+  const queued = await page.evaluate(() => {
+    const entries = JSON.parse(localStorage.getItem('aniorbit-webtorrent-queue-v1') || '[]');
+    return entries.find(item => item.id === 'library-sample-episode');
+  });
+  expect(queued?.organization).toMatchObject({
+    title: 'Sample Anime',
+    animeId: '123',
+    episode: 2
+  });
+});
+
 test('WebTorrent route starts, supports WebRTC and restores a saved queue', async ({ page }) => {
   const pageErrors = []
   page.on('pageerror', error => pageErrors.push(error.message))
