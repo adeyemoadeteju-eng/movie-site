@@ -2,7 +2,12 @@ import React,{useCallback,useEffect,useRef,useState} from 'react';
 import WebTorrent from 'webtorrent';
 
 const STORAGE_KEY='aniorbit-webtorrent-queue-v1';
-const readSaved=()=>{try{const value=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');return Array.isArray(value)?value.filter(x=>x&&typeof x.source==='string'&&!x.source.startsWith('upload:')):[]}catch{return []}};
+const PREVIOUS_LINKS=[
+ {id:'previous-sintel',name:'Sintel',source:'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel'},
+ {id:'previous-bunny',name:'Big Buck Bunny',source:'https://webtorrent.io/torrents/big-buck-bunny.torrent'},
+ {id:'previous-tears',name:'Tears of Steel',source:'https://webtorrent.io/torrents/tears-of-steel.torrent'}
+];
+const readSaved=()=>{try{const raw=localStorage.getItem(STORAGE_KEY);if(raw===null)return PREVIOUS_LINKS;const value=JSON.parse(raw);return Array.isArray(value)?value.filter(x=>x&&typeof x.source==='string'&&!x.source.startsWith('upload:')):PREVIOUS_LINKS}catch{return PREVIOUS_LINKS}};
 const saveQueue=items=>{try{localStorage.setItem(STORAGE_KEY,JSON.stringify(items.filter(x=>!x.source.startsWith('upload:')).map(({id,name,source})=>({id,name,source}))))}catch{}};
 const bytes=value=>{const n=Number(value)||0;if(n<1)return '0 B';const units=['B','KB','MB','GB','TB'];const i=Math.min(4,Math.floor(Math.log(n)/Math.log(1024)));return (n/1024**i).toFixed(i?1:0)+' '+units[i]};
 const speed=value=>bytes(value)+'/s';
