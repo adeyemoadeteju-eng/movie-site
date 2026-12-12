@@ -34,6 +34,141 @@ function readQueue() {
   }
 }
 
+
+function normalizeMediaTitle(value) {
+  return String(value || '')
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\b(?:the|a|an)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function titleSimilarity(left, right) {
+  const a = normalizeMediaTitle(left);
+  const b = normalizeMediaTitle(right);
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+
+  const aWords = new Set(a.split(' ').filter(word => word.length > 1));
+  const bWords = new Set(b.split(' ').filter(word => word.length > 1));
+  if (aWords.size < 2 || bWords.size < 2) return 0;
+  const overlap = [...aWords].filter(word => bWords.has(word)).length;
+  const coverage = overlap / Math.max(aWords.size, bWords.size);
+  return coverage >= 0.86 ? coverage : 0;
+}
+
+/**
+ * Searches only torrents the user already imported into this browser.
+ * English is inferred from the release-name tags and is not audio-track
+ * verification. Items marked no-peers/error are never selected automatically.
+ */
+export function findTorrentForMedia({
+  titles = [],
+  episode = null,
+  mediaType = 'episode',
+  requireEnglish = true
+} = {}) {
+  let queue = [];
+  try {
+    queue = readQueue();
+  } catch {
+    queue = [];
+  }
+
+  const wantedTitles = (Array.isArray(titles) ? titles : [titles])
+    .map(value => String(value || '').trim())
+    .filter(Boolean);
+  const ranked = [];
+  let titleMatches = 0;
+  let episodeMatches = 0;
+  let englishMatches = 0;
+  let unavailableMatches = 0;
+
+  for (const item of queue) {
+    const source = normalizeTorrentSource(item?.source);
+    if (!source) continue;
+
+    const parsed = classifyTorrentSource(source);
+    const organization = item.organization && typeof item.organization === 'object'
+      ? item.organization
+      : {};
+    const catalogueTitle = String(organization.title || parsed.title || item.name || '').trim();
+    const titleScore = Math.max(0, ...wantedTitles.map(value => titleSimilarity(catalogueTitle, value)));
+    if (!titleScore) continue;
+    titleMatches++;
+
+    const candidateType = organization.mediaType || parsed.mediaType;
+    if (mediaType === 'episode' && candidateType === 'movie') continue;
+    if (mediaType === 'collection' && candidateType === 'movie') continue;
+
+    const candidateEpisode = Number(organization.episode ?? parsed.episode) || null;
+    const requestedEpisode = Number(episode) || null;
+    if (requestedEpisode && candidateEpisode && candidateEpisode !== requestedEpisode) continue;
+    if (requestedEpisode && candidateEpisode === requestedEpisode) episodeMatches++;
+
+    const languages = Array.isArray(organization.audioLanguages)
+      ? organization.audioLanguages
+      : parsed.audioLanguages;
+    const englishTagged = languages.some(value => /^(?:english|eng|en)$/i.test(String(value))) ||
+      /\b(?:ENG|ENGLISH)\b/i.test(parsed.releaseName || '');
+    if (requireEnglish && !englishTagged) continue;
+    if (englishTagged) englishMatches++;
+
+    const availability = String(item.availability || 'unknown');
+    if (availability === 'no-peers' || availability === 'error') {
+      unavailableMatches++;
+      continue;
+    }
+
+    const availabilityScore = availability === 'online' ? 30
+      : availability === 'metadata-found' ? 15
+        : 0;
+    const episodeScore = requestedEpisode && candidateEpisode === requestedEpisode ? 100
+      : requestedEpisode && !candidateEpisode ? 20
+        : 0;
+    const mediaScore = mediaType === 'collection' && !candidateEpisode ? 20
+      : candidateEpisode ? 10
+        : 0;
+
+    ranked.push({
+      item,
+      parsed,
+      organization: {
+        ...organization,
+        title: organization.title || parsed.title,
+        episode: candidateEpisode,
+        audioLanguages: languages
+      },
+      englishTagged,
+      score: titleScore * 100 + episodeScore + mediaScore + availabilityScore
+    });
+  }
+
+  ranked.sort((a, b) => b.score - a.score);
+
+  if (ranked.length) {
+    return { status: 'match', ...ranked[0], alternatives: ranked.slice(1) };
+  }
+  if (unavailableMatches) {
+    return { status: 'unavailable', titleMatches, unavailableMatches };
+  }
+  if (titleMatches && requireEnglish && !englishMatches) {
+    return { status: 'no-english', titleMatches };
+  }
+  if (titleMatches && requestedEpisodeHasNoMatch(episodeMatches, episode)) {
+    return { status: 'wrong-episode', titleMatches };
+  }
+  return { status: 'not-found', titleMatches };
+}
+
+function requestedEpisodeHasNoMatch(episodeMatches, episode) {
+  return Boolean(Number(episode)) && episodeMatches === 0;
+}
+
 /**
  * Adds a user-provided, authorized magnet or HTTPS .torrent URL to AniOrbit's
  * browser queue, preserving the anime/episode context supplied by the page.
