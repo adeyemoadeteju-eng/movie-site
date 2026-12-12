@@ -154,7 +154,16 @@ async function waitForActiveWorker(registration) {
 }
 
 export default function WebTorrentPage({ Header, Footer }) {
-  const [items, setItems] = useState(readSaved);
+  const [items, setItems] = useState(() => readSaved().map(item => ({
+    ...item,
+    status: 'Queued',
+    progress: 0,
+    downloadSpeed: 0,
+    uploadSpeed: 0,
+    peers: 0,
+    files: [],
+    error: ''
+  })));
   const itemsRef = useRef(items);
   const clientRef = useRef(null);
   const serverRef = useRef(null);
