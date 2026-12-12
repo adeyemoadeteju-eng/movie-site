@@ -20,6 +20,9 @@ export default defineConfig({
   resolve: {
     mainFields: ['browser', 'module', 'jsnext:main', 'jsnext'],
     alias: {
+      // Route streamx's universal EventEmitter dependency through the browser
+      // polyfill directly instead of its Node-only default.js require('events').
+      'events-universal': fileURLToPath(new URL('./src/shims/events-universal.js', import.meta.url)),
       // WebTorrent's browser filesystem store avoids the Node fs-chunk-store
       // class, which can otherwise extend an unavailable "fs" export.
       'fs-chunk-store': 'fsa-chunk-store',
