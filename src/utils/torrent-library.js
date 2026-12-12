@@ -1,0 +1,228 @@
+import { classifyTorrentSource } from './anime-media-organizer.js';
+
+export const TORRENT_LIBRARY_KEY = 'aniorbit-torrent-library-v1';
+const LEGACY_LIBRARY_KEY = 'aniorbit-webtorrent-queue-v1';
+
+export function normalizeTorrentSource(value) {
+  const raw = String(value || '').trim();
+  if (!/^magnet:\?/i.test(raw)) return '';
+  try {
+    const url = new URL(raw);
+    const valid = url.searchParams.getAll('xt').some(value =>
+      /^urn:btih:(?:[a-f0-9]{40}|[a-z2-7]{32})$/i.test(value)
+    );
+    return valid ? raw : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Splits magnets even when a user pastes them together with no whitespace.
+ * Every query parameter, including every tracker, remains part of its magnet.
+ */
+export function parseTorrentBatch(value) {
+  const input = String(value || '');
+  const entries = new Map();
+  const chunks = input.split(/(?=magnet:\?)/i);
+  for (const chunk of chunks) {
+    const candidate = chunk.trim().replace(/[\s,;]+$/g, '');
+    if (!/^magnet:\?/i.test(candidate)) continue;
+    const source = normalizeTorrentSource(candidate);
+    if (!source) continue;
+    const hash = new URL(source).searchParams.getAll('xt')
+      .find(value => /^urn:btih:/i.test(value));
+    if (hash && !entries.has(hash.toLowerCase())) entries.set(hash.toLowerCase(), source);
+  }
+  return [...entries.values()];
+}
+
+function readRawLibrary() {
+  try {
+    const current = JSON.parse(localStorage.getItem(TORRENT_LIBRARY_KEY) || 'null');
+    if (Array.isArray(current)) return current;
+  } catch {}
+  try {
+    const legacy = JSON.parse(localStorage.getItem(LEGACY_LIBRARY_KEY) || '[]');
+    if (Array.isArray(legacy)) {
+      const valid = legacy.filter(item => item && normalizeTorrentSource(item.source));
+      localStorage.setItem(TORRENT_LIBRARY_KEY, JSON.stringify(valid));
+      return valid;
+    }
+  } catch {}
+  return [];
+}
+
+export function readTorrentLibrary() {
+  return readRawLibrary().filter(item =>
+    item && typeof item.id === 'string' && normalizeTorrentSource(item.source)
+  );
+}
+
+export function saveTorrentLibrary(items) {
+  const safe = (Array.isArray(items) ? items : [])
+    .filter(item => item && typeof item.id === 'string' && normalizeTorrentSource(item.source));
+  localStorage.setItem(TORRENT_LIBRARY_KEY, JSON.stringify(safe));
+  return safe;
+}
+
+export function updateTorrentLibraryEntry(id, patch) {
+  const entries = readTorrentLibrary();
+  const updated = entries.map(item => item.id === id ? { ...item, ...patch } : item);
+  saveTorrentLibrary(updated);
+  return updated;
+}
+
+export function removeTorrentLibraryEntry(id) {
+  const entries = readTorrentLibrary().filter(item => item.id !== id);
+  saveTorrentLibrary(entries);
+  return entries;
+}
+
+function normalizeMediaTitle(value) {
+  return String(value || '')
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\b(?:the|a|an)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function titleSimilarity(left, right) {
+  const a = normalizeMediaTitle(left);
+  const b = normalizeMediaTitle(right);
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const aWords = new Set(a.split(' ').filter(word => word.length > 1));
+  const bWords = new Set(b.split(' ').filter(word => word.length > 1));
+  if (aWords.size < 2 || bWords.size < 2) return 0;
+  const overlap = [...aWords].filter(word => bWords.has(word)).length;
+  const smaller = Math.min(aWords.size, bWords.size);
+  const larger = Math.max(aWords.size, bWords.size);
+  if (overlap === smaller) return 0.9;
+  const coverage = overlap / larger;
+  return coverage >= 0.86 ? coverage : 0;
+}
+
+export function findTorrentForMedia({
+  titles = [],
+  episode = null,
+  mediaType = 'episode',
+  requireEnglish = true
+} = {}) {
+  const queue = readTorrentLibrary();
+  const wantedTitles = (Array.isArray(titles) ? titles : [titles])
+    .map(value => String(value || '').trim())
+    .filter(Boolean);
+  const ranked = [];
+  let titleMatches = 0;
+  let englishMatches = 0;
+  let episodeMatches = 0;
+
+  for (const item of queue) {
+    const source = normalizeTorrentSource(item.source);
+    if (!source) continue;
+    const parsed = classifyTorrentSource(source);
+    const organization = item.organization && typeof item.organization === 'object'
+      ? item.organization
+      : {};
+    const catalogueTitle = String(organization.title || parsed.title || item.name || '').trim();
+    const titleScore = Math.max(0, ...wantedTitles.map(value => titleSimilarity(catalogueTitle, value)));
+    if (!titleScore) continue;
+    titleMatches++;
+
+    const candidateType = organization.mediaType || parsed.mediaType;
+    if (mediaType === 'episode' && candidateType === 'movie') continue;
+    if (mediaType === 'collection' && (candidateType === 'movie' || Number(organization.episode ?? parsed.episode) > 0)) continue;
+    if (mediaType === 'movie' && candidateType !== 'movie' && candidateType !== 'release') continue;
+
+    const candidateEpisode = Number(organization.episode ?? parsed.episode) || null;
+    const requestedEpisode = Number(episode) || null;
+    if (requestedEpisode && candidateEpisode && requestedEpisode !== candidateEpisode) continue;
+
+    const languageHints = Array.isArray(organization.languageHints) && organization.languageHints.length
+      ? organization.languageHints
+      : Array.isArray(organization.audioLanguages) && organization.audioLanguages.length
+        ? organization.audioLanguages
+        : parsed.audioLanguages;
+    const englishTagged = languageHints.some(value => /^(?:english|eng|en)$/i.test(String(value)));
+    if (requireEnglish && !englishTagged) continue;
+    if (englishTagged) englishMatches++;
+    if (requestedEpisode && candidateEpisode === requestedEpisode) episodeMatches++;
+
+    const availability = String(item.availability || 'unknown');
+    const availabilityScore = availability === 'online' ? 35
+      : availability === 'metadata-found' ? 15
+        : availability === 'no-peers' ? -20
+          : availability === 'unreachable' ? -35
+            : availability === 'error' ? -50 : 0;
+    const episodeScore = requestedEpisode && candidateEpisode === requestedEpisode ? 100
+      : requestedEpisode && !candidateEpisode ? 15 : 0;
+    ranked.push({
+      item,
+      parsed,
+      organization: { ...organization, title: catalogueTitle, episode: candidateEpisode, languageHints },
+      englishTagged,
+      score: titleScore * 100 + episodeScore + availabilityScore
+    });
+  }
+
+  ranked.sort((a, b) => b.score - a.score);
+  if (ranked.length) return { status: 'match', ...ranked[0], alternatives: ranked.slice(1) };
+  if (titleMatches && requireEnglish && !englishMatches) return { status: 'no-english', titleMatches };
+  if (Number(episode) && titleMatches && !episodeMatches) return { status: 'wrong-episode', titleMatches };
+  return { status: 'not-found', titleMatches };
+}
+
+/** Save one imported, user-supplied magnet in this browser's private catalogue. */
+export function queueTorrentSource(value, label, organization = {}) {
+  const source = normalizeTorrentSource(value);
+  if (!source) return { ok: false, reason: 'That is not a valid magnet link.' };
+
+  try {
+    const queue = readTorrentLibrary();
+    const parsed = classifyTorrentSource(source);
+    const hash = new URL(source).searchParams.getAll('xt').find(value => /^urn:btih:/i.test(value));
+    const existing = queue.find(item => {
+      try {
+        const itemHash = new URL(item.source).searchParams.getAll('xt').find(value => /^urn:btih:/i.test(value));
+        return itemHash && hash && itemHash.toLowerCase() === hash.toLowerCase();
+      } catch { return false; }
+    });
+
+    const context = {
+      ...parsed,
+      ...organization,
+      title: String(organization.title || parsed.title || label || 'Needs review').trim().slice(0, 180),
+      languageHints: Array.isArray(organization.languageHints) && organization.languageHints.length
+        ? organization.languageHints
+        : parsed.audioLanguages
+    };
+
+    if (existing) {
+      existing.name = String(label || existing.name || context.title).trim().slice(0, 180);
+      existing.organization = { ...context, ...(existing.organization || {}) };
+      if (organization.animeId) existing.organization.animeId = String(organization.animeId);
+      if (organization.episode) existing.organization.episode = Number(organization.episode);
+      saveTorrentLibrary(queue);
+      return { ok: true, duplicate: true, entry: existing };
+    }
+
+    const entry = {
+      id: crypto.randomUUID?.() || 'torrent-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+      name: String(label || context.title || 'Imported torrent').trim().slice(0, 180),
+      source,
+      organization: context,
+      availability: 'checking',
+      peerCount: 0,
+      importedAt: new Date().toISOString()
+    };
+    saveTorrentLibrary([entry, ...queue]);
+    return { ok: true, duplicate: false, entry };
+  } catch {
+    return { ok: false, reason: 'AniOrbit could not save the catalogue in this browser. Check your browser storage settings.' };
+  }
+}
