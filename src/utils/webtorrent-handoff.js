@@ -89,7 +89,6 @@ export function findTorrentForMedia({
   let titleMatches = 0;
   let episodeMatches = 0;
   let englishMatches = 0;
-  let unavailableMatches = 0;
 
   for (const item of queue) {
     const source = normalizeTorrentSource(item?.source);
@@ -111,8 +110,6 @@ export function findTorrentForMedia({
 
     const candidateEpisode = Number(organization.episode ?? parsed.episode) || null;
     const requestedEpisode = Number(episode) || null;
-    if (requestedEpisode && candidateEpisode && candidateEpisode !== requestedEpisode) continue;
-    if (requestedEpisode && candidateEpisode === requestedEpisode) episodeMatches++;
 
     const languages = Array.isArray(organization.audioLanguages) && organization.audioLanguages.length
       ? organization.audioLanguages
@@ -121,8 +118,10 @@ export function findTorrentForMedia({
     if (requireEnglish && !englishTagged) continue;
     if (englishTagged) englishMatches++;
 
+    if (requestedEpisode && candidateEpisode && candidateEpisode !== requestedEpisode) continue;
+    if (requestedEpisode && candidateEpisode === requestedEpisode) episodeMatches++;
+
     const availability = String(item.availability || 'unknown');
-    if (availability === 'no-peers' || availability === 'error') unavailableMatches++;
 
     // Prefer currently responding swarms, but still allow a stale/unavailable
     // record to be rechecked by the WebTorrent page before any file is saved.
