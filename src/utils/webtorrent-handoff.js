@@ -103,7 +103,7 @@ export function findTorrentForMedia({
 
     const candidateType = organization.mediaType || parsed.mediaType;
     if (mediaType === 'episode' && candidateType === 'movie') continue;
-    if (mediaType === 'collection' && candidateType === 'movie') continue;
+    if (mediaType === 'collection' && (candidateType === 'movie' || Number(organization.episode ?? parsed.episode) > 0)) continue;
 
     const candidateEpisode = Number(organization.episode ?? parsed.episode) || null;
     const requestedEpisode = Number(episode) || null;
