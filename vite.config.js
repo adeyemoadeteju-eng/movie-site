@@ -2,11 +2,13 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
 
-// WebTorrent 2.x ships browser replacements for Node-only transports and stores.
-// Force its filesystem chunk store to the browser File System Access implementation.
-// Without this, Vite can pull in fs-chunk-store and evaluate a Node-only class whose
-// base "fs" export is unavailable in the browser (Class extends value undefined).
+// GitHub Pages hosts this repository below /movie-site/. Netlify and Cloudflare
+// Pages publish at the domain root.
+const isGitHubPagesBuild = process.env.GITHUB_ACTIONS === 'true'
+  && process.env.NETLIFY !== 'true'
+
 export default defineConfig({
+  base: isGitHubPagesBuild ? '/movie-site/' : '/',
   plugins: [
     react(),
     nodePolyfills({
@@ -18,6 +20,8 @@ export default defineConfig({
     mainFields: ['browser', 'module', 'jsnext:main', 'jsnext'],
     alias: {
       events: 'events/',
+      // WebTorrent's Node filesystem store can evaluate a class that extends
+      // an unavailable "fs" export in browser bundles. Use its browser store.
       'fs-chunk-store': 'fsa-chunk-store',
     },
   },
