@@ -1,6 +1,6 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {HashRouter,Link,Route,Routes,useNavigate,useParams,useSearchParams} from 'react-router-dom';
-import { findTorrentForMedia, normalizeTorrentSource, queueTorrentSource } from './utils/webtorrent-handoff.js';
+import { findTorrentForMedia, normalizeTorrentSource, queueTorrentSource } from './utils/torrent-library.js';
 import ProfileStatsSync from './components/ProfileStatsSync.jsx';
 import CustomListActions from './components/CustomListActions.jsx';
 import NavigationShell from './components/NavigationShell.jsx';
@@ -17,7 +17,7 @@ const SharedListsPage=React.lazy(()=>import('./components/SharedListsPage.jsx'))
 const TvShowsPage=React.lazy(()=>import('./components/TvShowsPage.jsx'));
 const SonarrPage=React.lazy(()=>import('./components/SonarrPage.jsx'));
 const RadarrPage=React.lazy(()=>import('./components/RadarrPage.jsx'));
-const WebTorrentPage=React.lazy(()=>import('./components/WebTorrentPage.jsx'));
+const DownloadsPage=React.lazy(()=>import('./components/DownloadsPage.jsx'));
 
 const API=(import.meta.env.VITE_KUHI_API_URL||import.meta.env.VITE_ANIME_API_URL||'https://anime-api-jqpp.onrender.com').replace(/\/+$/,'');
 function isTVBrowser(){
@@ -755,7 +755,7 @@ function Details(){
    title:link.animeTitle||title(anime),animeId:String(id),season:link.season,episode:link.episode
   });
   if(!result.ok){setTorrentError(result.reason||'The link could not be added to AniOrbit.');return;}
-  navigate('/webtorrent');
+  navigate('/downloads');
  };
  const downloadFromLibrary=episodeNumber=>{
   const names=[title(anime),anime?.title?.english,anime?.title?.romaji,anime?.title?.native,anime?.name].filter(Boolean);
@@ -782,13 +782,14 @@ function Details(){
    season:seasonNumber,
    episode:Number(episodeNumber)||result.organization?.episode||null,
    mediaType:result.organization?.mediaType||result.parsed.mediaType,
-   audioLanguages:result.organization?.audioLanguages||result.parsed.audioLanguages||[]
+   audioLanguages:result.organization?.audioLanguages||result.parsed.audioLanguages||[],
+    languageHints:result.organization?.languageHints||result.parsed.audioLanguages||[]
   };
   const queued=queueTorrentSource(result.item.source,result.item.name||result.parsed.releaseName,organization);
   if(!queued.ok){setDownloadStatus(queued.reason||'AniOrbit could not queue this torrent.');setDownloadStatusError(true);return;}
   setDownloadStatus('Found an English-tagged match: '+(result.parsed.releaseName||result.item.name)+'. Opening AniOrbit downloader…');
   setDownloadStatusError(false);
-  navigate('/webtorrent?autodownload='+encodeURIComponent(queued.entry.id));
+  navigate('/downloads?autodownload='+encodeURIComponent(queued.entry.id));
  };
  const visibleCharacters=characters.filter(edge=>{
   const node=edge?.node||{};
@@ -1671,5 +1672,5 @@ function TVRemoteSupport(){
  },[navigate]);
  return null;
 }
-function App(){return <AppErrorBoundary><HashRouter><TVRemoteSupport/><ApiWarmup/><EpisodeAlertScheduler/><ProfileStatsSync/><React.Suspense fallback={<main className="ao-pending ao-page-loading" role="status">Loading page…</main>}><Routes><Route path="/" element={<Home/>}/><Route path="/tv" element={<TvShowsPage Header={Header} Footer={Footer}/>}/><Route path="/tv/movie/:movieId" element={<TvShowsPage Header={Header} Footer={Footer}/>}/><Route path="/tv/:id" element={<TvShowsPage Header={Header} Footer={Footer}/>}/><Route path="/anime/:id" element={<Details/>}/><Route path="/watch/:id/:episode/:audio/:provider" element={<Watch/>}/><Route path="/user/:username" element={<><Header showSearch={false}/><ProfilePage/></>}/><Route path="/community" element={<CommunityHub/>}/><Route path="/schedule" element={<SchedulePage/>}/><Route path="/sonarr" element={<SonarrPage Header={Header} Footer={Footer}/>}/><Route path="/radarr" element={<RadarrPage Header={Header} Footer={Footer}/>}/><Route path="/webtorrent" element={<WebTorrentPage Header={Header} Footer={Footer}/>}/><Route path="/lists" element={<CustomListsPage/>}/><Route path="/tracking" element={<TrackingPage/>}/><Route path="/stats" element={<StatsDashboard/>}/><Route path="/shared-lists" element={<SharedListsPage/>}/><Route path="/shared-lists/:id" element={<SharedListsPage/>}/><Route path="*" element={<><Header showSearch={false}/><NotFound/></>}/></Routes></React.Suspense></HashRouter></AppErrorBoundary>}
+function App(){return <AppErrorBoundary><HashRouter><TVRemoteSupport/><ApiWarmup/><EpisodeAlertScheduler/><ProfileStatsSync/><React.Suspense fallback={<main className="ao-pending ao-page-loading" role="status">Loading page…</main>}><Routes><Route path="/" element={<Home/>}/><Route path="/tv" element={<TvShowsPage Header={Header} Footer={Footer}/>}/><Route path="/tv/movie/:movieId" element={<TvShowsPage Header={Header} Footer={Footer}/>}/><Route path="/tv/:id" element={<TvShowsPage Header={Header} Footer={Footer}/>}/><Route path="/anime/:id" element={<Details/>}/><Route path="/watch/:id/:episode/:audio/:provider" element={<Watch/>}/><Route path="/user/:username" element={<><Header showSearch={false}/><ProfilePage/></>}/><Route path="/community" element={<CommunityHub/>}/><Route path="/schedule" element={<SchedulePage/>}/><Route path="/sonarr" element={<SonarrPage Header={Header} Footer={Footer}/>}/><Route path="/radarr" element={<RadarrPage Header={Header} Footer={Footer}/>}/><Route path="/downloads" element={<DownloadsPage Header={Header} Footer={Footer}/>}/><Route path="/lists" element={<CustomListsPage/>}/><Route path="/tracking" element={<TrackingPage/>}/><Route path="/stats" element={<StatsDashboard/>}/><Route path="/shared-lists" element={<SharedListsPage/>}/><Route path="/shared-lists/:id" element={<SharedListsPage/>}/><Route path="*" element={<><Header showSearch={false}/><NotFound/></>}/></Routes></React.Suspense></HashRouter></AppErrorBoundary>}
 export default App;
