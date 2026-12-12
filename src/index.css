@@ -2788,3 +2788,69 @@ body{background:#101113}
  .ao-episode-download-row{flex-direction:column}
  .ao-episode-download-row>button{width:100%;padding:10px}
 }
+
+
+/* AniOrbit server-backed download library */
+.ao-downloads-page{width:min(1180px,calc(100% - 44px));min-height:70vh;margin:42px auto 90px;color:#ececf1}
+.ao-downloads-hero{display:flex;align-items:flex-end;justify-content:space-between;gap:22px;padding:22px 0 28px;border-bottom:1px solid #282a31}
+.ao-downloads-hero h1{margin:7px 0 8px;font-size:clamp(28px,4vw,42px);letter-spacing:-1.6px;font-weight:720}
+.ao-downloads-hero p{max-width:660px;margin:0;color:#a3a5af;font-size:13px;line-height:1.7}
+.ao-download-service{display:flex;align-items:center;gap:8px;flex:none;padding:9px 12px;border:1px solid #30323a;border-radius:999px;color:#a9abb5;font-size:10px;letter-spacing:.2px}
+.ao-download-service-dot{width:7px;height:7px;border-radius:50%;background:#858894}
+.ao-download-service.is-ready .ao-download-service-dot{background:#78c996;box-shadow:0 0 10px #78c99655}
+.ao-download-service.is-offline .ao-download-service-dot{background:#d48c88}
+.ao-download-import,.ao-download-library{margin-top:25px;padding:22px;border:1px solid #2a2c34;border-radius:9px;background:linear-gradient(145deg,#14151a,#101115)}
+.ao-download-section-title{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.ao-download-kicker{display:block;color:#9992d1;font-size:9px;font-weight:750;letter-spacing:1.4px}
+.ao-download-section-title h2{margin:6px 0 0;color:#f2f1f6;font-size:19px;letter-spacing:-.35px}
+.ao-download-section-title>span,.ao-download-library-actions>span{color:#9294a0;font-size:10px}
+.ao-download-import>p{margin:13px 0;color:#9da0aa;font-size:11px;line-height:1.65}
+.ao-download-import textarea{display:block;width:100%;min-height:145px;resize:vertical;padding:13px 14px;border:1px solid #30333d;border-radius:6px;outline:none;background:#0b0c10;color:#e1e2e9;font:11px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace}
+.ao-download-import textarea:focus{border-color:#7971b7;box-shadow:0 0 0 2px #7971b71c}
+.ao-download-import textarea::placeholder{color:#5f626c}
+.ao-download-import-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
+.ao-download-import-actions>span{color:#777a85;font-size:10px}
+.ao-download-import-actions button,.ao-download-library-actions button{padding:9px 14px;border:1px solid #8179bc;border-radius:5px;background:#7169a8;color:#fff;font-size:10px;font-weight:750;cursor:pointer}
+.ao-download-import-actions button:disabled,.ao-download-library-actions button:disabled{opacity:.45;cursor:not-allowed}
+.ao-download-message{margin:16px 0 0;padding:12px 14px;border:1px solid #3b5947;border-radius:6px;background:#132019;color:#a8d7b5;font-size:11px;line-height:1.6}
+.ao-download-message.is-error{border-color:#644146;background:#211619;color:#e4aeb4}
+.ao-download-library-actions{display:flex;align-items:center;gap:12px}
+.ao-download-library-actions button{padding:7px 10px;border-color:#3c3e49;background:#1b1d24;color:#c9c8d4}
+.ao-download-list{display:flex;flex-direction:column;margin-top:17px;border-top:1px solid #292b33}
+.ao-download-item{display:flex;align-items:flex-start;justify-content:space-between;gap:22px;padding:17px 0;border-bottom:1px solid #292b33}
+.ao-download-item-main{flex:1;min-width:0}
+.ao-download-item-heading{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ao-download-item-heading h3{margin:0;color:#edecf2;font-size:13px;font-weight:680;letter-spacing:-.1px}
+.ao-download-status{display:inline-flex;align-items:center;padding:4px 7px;border:1px solid #393b45;border-radius:3px;color:#a4a6b0;font-size:9px}
+.ao-download-status.is-online{border-color:#345640;color:#9bd5aa}
+.ao-download-status.is-unavailable{border-color:#5d4743;color:#d7ac91}
+.ao-download-status.is-pending{border-color:#42404f;color:#c1bddb}
+.ao-download-release{margin:7px 0 9px;overflow-wrap:anywhere;color:#858894;font-size:10px;line-height:1.5}
+.ao-download-tags{display:flex;gap:6px;flex-wrap:wrap}
+.ao-download-tags span{padding:4px 6px;border:1px solid #2f313a;border-radius:3px;color:#9c9eaa;font-size:8px}
+.ao-download-note{margin:8px 0 0;color:#d5ad90;font-size:9px;line-height:1.55}
+.ao-download-item-actions{display:flex;align-items:flex-end;flex-direction:column;gap:6px;flex:none}
+.ao-download-item-actions button{min-width:92px;padding:8px 10px;border:1px solid #6e67a2;border-radius:5px;background:#655e98;color:#fff;font-size:9px;font-weight:720;cursor:pointer}
+.ao-download-item-actions button:disabled{opacity:.4;cursor:not-allowed}
+.ao-download-item-actions button.is-secondary{border-color:#393b45;background:#191b22;color:#c0bfcb}
+.ao-download-item-actions button.is-quiet{border-color:transparent;background:transparent;color:#888b96}
+.ao-download-details-toggle{margin-top:9px;padding:0;border:0;background:none;color:#a39dcf;font-size:9px;cursor:pointer}
+.ao-download-details{margin-top:9px;padding:10px;border:1px solid #30323a;border-radius:5px;background:#0c0d11}
+.ao-download-details code{display:block;overflow-wrap:anywhere;color:#858994;font-size:9px;line-height:1.55}
+.ao-download-details ul{margin:9px 0 0;padding-left:18px;color:#aeb0ba;font-size:9px;line-height:1.8}
+.ao-download-empty{display:flex;align-items:center;flex-direction:column;padding:42px 12px;text-align:center}
+.ao-download-empty>span{display:grid;width:42px;height:42px;place-items:center;border:1px solid #39384b;border-radius:50%;color:#b1aadf;font-size:23px}
+.ao-download-empty h3{margin:14px 0 5px;color:#e6e5ed;font-size:14px}
+.ao-download-empty p{margin:0;color:#898c97;font-size:11px}
+.ao-download-footnote{max-width:930px;margin:15px auto 0;color:#7f828d;font-size:9px;line-height:1.8}
+@media(max-width:760px){
+ .ao-downloads-page{width:calc(100% - 28px);margin-top:24px}
+ .ao-downloads-hero{align-items:flex-start;flex-direction:column}
+ .ao-download-service{align-self:flex-start}
+ .ao-download-import,.ao-download-library{padding:15px}
+ .ao-download-item{flex-direction:column;gap:13px}
+ .ao-download-item-actions{width:100%;align-items:stretch;flex-direction:row;flex-wrap:wrap}
+ .ao-download-item-actions button{flex:1}
+ .ao-download-import-actions{align-items:flex-start;flex-direction:column}
+ .ao-download-import-actions button{width:100%}
+}
