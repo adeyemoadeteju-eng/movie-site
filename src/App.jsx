@@ -1,6 +1,6 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {HashRouter,Link,Route,Routes,useNavigate,useParams,useSearchParams} from 'react-router-dom';
-import { findTorrentForMedia, normalizeTorrentSource, queueTorrentSource } from './utils/torrent-library.js';
+import { findTorrentForMedia, queueTorrentSource } from './utils/torrent-library.js';
 import ProfileStatsSync from './components/ProfileStatsSync.jsx';
 import CustomListActions from './components/CustomListActions.jsx';
 import NavigationShell from './components/NavigationShell.jsx';
@@ -611,36 +611,15 @@ function EpisodeAlertScheduler(){
  return null;
 }
 
-const ANIME_TORRENT_LINKS_KEY = 'aniorbit-anime-torrent-links-v1';
-function readAnimeTorrentLinks() {
- try {
-  const rows = JSON.parse(localStorage.getItem(ANIME_TORRENT_LINKS_KEY) || '[]');
-  if (!Array.isArray(rows)) return [];
-  return rows.filter(link =>
-   link && typeof link.id === 'string' && typeof link.animeId === 'string' &&
-   Number.isSafeInteger(Number(link.episode)) && Number(link.episode) > 0 &&
-   normalizeTorrentSource(link.url)
-  ).map(link => ({ ...link, url: normalizeTorrentSource(link.url) }));
- } catch { return []; }
-}
-
 function Details(){
  const {id}=useParams();const navigate=useNavigate();const [anime,setAnime]=useState(null);const [loading,setLoading]=useState(true);const [err,setErr]=useState('');const [similar,setSimilar]=useState([]);
  const [episodeList,setEpisodeList]=useState([]);const [episodesLoading,setEpisodesLoading]=useState(false);const [episodesError,setEpisodesError]=useState('');
  const [characters,setCharacters]=useState([]);const [charactersLoading,setCharactersLoading]=useState(false);const [charactersError,setCharactersError]=useState('');const [characterQuery,setCharacterQuery]=useState('');
  const libraryData=useLibraryData();
- const [animeTorrentLinks,setAnimeTorrentLinks]=useState(readAnimeTorrentLinks);
- const [torrentFormOpen,setTorrentFormOpen]=useState(false);
- const [torrentTargetEpisode,setTorrentTargetEpisode]=useState('1');
- const [torrentInput,setTorrentInput]=useState('');
- const [torrentLabel,setTorrentLabel]=useState('');
- const [torrentError,setTorrentError]=useState('');
- const [torrentStatus,setTorrentStatus]=useState('');
  const [downloadStatus,setDownloadStatus]=useState('');
  const [downloadStatusError,setDownloadStatusError]=useState(false);
  const [hideWatchedEpisodes,setHideWatchedEpisodes]=useState(()=>{try{return localStorage.getItem('aniorbit-hide-watched-episodes')==='true'}catch{return false}});
  useEffect(()=>{try{localStorage.setItem('aniorbit-hide-watched-episodes',String(hideWatchedEpisodes))}catch{}},[hideWatchedEpisodes]);
- useEffect(()=>{try{localStorage.setItem(ANIME_TORRENT_LINKS_KEY,JSON.stringify(animeTorrentLinks))}catch{}},[animeTorrentLinks]);
  const trackingStatus=libraryData.tracking?.[String(id)]?.status||'';
  const [watchOptions,setWatchOptions]=useState(null);const [watchOptionsLoading,setWatchOptionsLoading]=useState(false);
  const loadEpisodes=async()=>{
@@ -719,44 +698,8 @@ function Details(){
   updateLibrary(data=>({...data,watchlist:data.watchlist.some(item=>String(item.id)===String(id))?data.watchlist.filter(item=>String(item.id)!==String(id)):[saved,...data.watchlist].slice(0,100)}));
  };
  const seasonNumber=seasonNumberFor(anime);
- const linksForAnime=animeTorrentLinks.filter(link=>link.animeId===String(id));
- const episodeLinkGroups=[...linksForAnime.reduce((groups,link)=>{
-  const key=Number(link.episode);
-  if(!groups.has(key))groups.set(key,[]);
-  groups.get(key).push(link);
-  return groups;
- },new Map()).entries()].sort((a,b)=>a[0]-b[0]);
  const seasonLinks=(anime?.relations?.edges||[]).filter(edge=>['PREQUEL','SEQUEL'].includes(edge?.relationType)&&edge?.node?.type==='ANIME'&&['TV','ONA'].includes(edge?.node?.format)&&edge?.node?.id).filter((edge,index,all)=>all.findIndex(other=>String(other.node.id)===String(edge.node.id))===index).sort((a,b)=>(a.relationType==='PREQUEL'?-1:1)-(b.relationType==='PREQUEL'?-1:1));
  const characterSearch=characterQuery.trim().toLowerCase();
- const addAnimeTorrentLink=event=>{
-  event.preventDefault();
-  const url=normalizeTorrentSource(torrentInput);
-  if(!url){setTorrentError('Enter a valid magnet link or a direct HTTPS .torrent URL.');return;}
-  const episode=Math.max(1,Math.floor(Number(torrentTargetEpisode)||1));
-  const selected=displayedEpisodes.find(item=>Number(item.number)===episode);
-  const label=torrentLabel.trim()||('Episode '+episode);
-  const entry={
-   id:'anime-link-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7),
-   animeId:String(id),
-   animeTitle:title(anime),
-   season:seasonNumber,
-   episode,
-   episodeTitle:selected?.title||('Episode '+episode),
-   label,
-   url
-  };
-  setAnimeTorrentLinks(current=>[entry,...current.filter(link=>!(link.animeId===entry.animeId&&Number(link.season)===entry.season&&Number(link.episode)===entry.episode&&link.url===entry.url))]);
-  setTorrentInput('');setTorrentLabel('');setTorrentError('');setTorrentFormOpen(false);
-  setTorrentStatus('Saved a download link for '+title(anime)+' · S'+seasonNumber+' E'+episode+'.');
- };
- const removeAnimeTorrentLink=linkId=>setAnimeTorrentLinks(current=>current.filter(link=>link.id!==linkId));
- const addToAniOrbit=link=>{
-  const result=queueTorrentSource(link.url,title(anime)+' · S'+link.season+' E'+link.episode+' · '+link.label,{
-   title:link.animeTitle||title(anime),animeId:String(id),season:link.season,episode:link.episode
-  });
-  if(!result.ok){setTorrentError(result.reason||'The link could not be added to AniOrbit.');return;}
-  navigate('/downloads');
- };
  const downloadFromLibrary=episodeNumber=>{
   const names=[title(anime),anime?.title?.english,anime?.title?.romaji,anime?.title?.native,anime?.name].filter(Boolean);
   const result=findTorrentForMedia({
@@ -768,9 +711,7 @@ function Details(){
   if(result.status!=='match'){
    const message=result.status==='no-english'
     ? 'A matching title is in your library, but none of its imported releases is tagged English.'
-    : result.status==='unavailable'
-     ? 'The matching English torrent has no peers responding right now. It may be temporarily offline.'
-     : result.status==='wrong-episode'
+    : result.status==='wrong-episode'
       ? 'This title is in your library, but there is no matching torrent for this episode.'
       : 'No matching English torrent is in your imported AniOrbit library yet.';
    setDownloadStatus(message);setDownloadStatusError(true);return;
