@@ -115,7 +115,7 @@ const parseInputs = value => {
 
   return [...found.values()];
 };
-const isMediaFile = name => /\.(mp4|m4v|webm|ogv|ogg|mp3|m4a|aac|wav|flac|mov)$/i.test(name);
+const isMediaFile = name => /\.(mp4|m4v|webm|ogv|ogg|mp3|m4a|aac|wav|flac|mov|mkv|avi)$/i.test(name);
 const safeFileName = name => String(name || 'download').split(/[\\/]/).pop() || 'download';
 
 async function waitForActiveWorker(registration) {
@@ -261,10 +261,7 @@ export default function WebTorrentPage({ Header, Footer }) {
         scope: basePath.pathname
       });
       await waitForActiveWorker(registration);
-      streamServer = client.createServer({
-        controller: registration,
-        origin: window.location.origin
-      });
+      streamServer = client.createServer({ controller: registration });
       serverRef.current = streamServer;
       setServerReady(true);
     } catch (error) {
