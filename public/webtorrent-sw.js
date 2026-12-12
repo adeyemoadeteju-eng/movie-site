@@ -103,7 +103,7 @@ async function serveTorrentRequest(request) {
     }
   });
 
-  if (!responseMessage || !responseMessage.body) {
+  if (!responseMessage || typeof responseMessage.body === 'undefined') {
     responsePort.close();
     return new Response('WebTorrent returned an empty response.', { status: 502 });
   }
@@ -111,7 +111,7 @@ async function serveTorrentRequest(request) {
   if (responseMessage.body !== 'STREAM') {
     try { responsePort.postMessage(false); } catch {}
     responsePort.close();
-    return new Response(responseMessage.body, responseMessage);
+    return new Response(responseMessage.body === false ? null : responseMessage.body, responseMessage);
   }
 
   let timeoutId = null;
