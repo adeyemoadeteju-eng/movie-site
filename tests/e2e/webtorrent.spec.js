@@ -1,3 +1,50 @@
+import { classifyAnimeFile, organizeAnimeMedia } from '../../src/utils/anime-media-organizer.js'
+
+test('recognizes common anime episode filename formats', () => {
+  expect(classifyAnimeFile('[SubsPlease] Frieren - 02 (1080p).mkv')).toMatchObject({
+    title: 'Frieren',
+    season: null,
+    episode: 2
+  })
+
+  expect(classifyAnimeFile('The.Apprentice.S02E03.1080p.WEB-DL.mkv')).toMatchObject({
+    title: 'The Apprentice',
+    season: 2,
+    episode: 3
+  })
+
+  expect(classifyAnimeFile('Demon.Slayer.1x07.HEVC.mp4')).toMatchObject({
+    title: 'Demon Slayer',
+    season: 1,
+    episode: 7
+  })
+
+  expect(classifyAnimeFile('Show/Ep 09.mkv')).toMatchObject({
+    title: 'Show',
+    episode: 9
+  })
+})
+
+test('groups matching episode files under one anime title and sorts episodes', () => {
+  const groups = organizeAnimeMedia([
+    {
+      id: 'torrent-frieren',
+      name: 'Frieren',
+      status: 'Complete',
+      progress: 100,
+      files: [
+        { index: 0, name: '[SubsPlease] Frieren - 02 (1080p).mkv', size: 2000 },
+        { index: 1, name: '[SubsPlease] Frieren - 01 (1080p).mkv', size: 1900 }
+      ]
+    }
+  ])
+
+  expect(groups).toHaveLength(1)
+  expect(groups[0].title).toBe('Frieren')
+  expect(groups[0].files.map(file => file.episode)).toEqual([1, 2])
+  expect(groups[0].files[0].torrentId).toBe('torrent-frieren')
+})
+
 import { test, expect } from '@playwright/test'
 
 test('WebTorrent route starts, supports WebRTC and restores a saved queue', async ({ page }) => {
