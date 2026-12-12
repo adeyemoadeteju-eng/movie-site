@@ -24,6 +24,8 @@ jobs:
           node-version: 20
       - name: Install dependencies
         run: npm install
+      - name: Validate server-side torrent runtime syntax
+        run: node --check server/torrent-service.js && node --check src/utils/torrent-library.js
       - name: Verify Netlify root asset paths
         env:
           NETLIFY: 'true'
