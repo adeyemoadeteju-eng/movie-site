@@ -2034,7 +2034,7 @@ test('Sonarr integration connects to a user-owned instance and displays its libr
   await page.getByRole('button', { name: 'Connect Sonarr' }).click();
 
   await expect(page.getByRole('heading', { name: 'Series library' })).toBeVisible();
-  await expect(page.getByText('Mock Library Series')).toBeVisible();
+  await expect(page.locator('.ao-sonarr-series-card').getByRole('heading', { name: 'Mock Library Series' })).toBeVisible();
   await expect(page.getByText('8 / 12 episodes available')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Download queue' })).toBeVisible();
   await expect(page.getByText('The Test Episode')).toBeVisible();
