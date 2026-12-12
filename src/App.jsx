@@ -728,7 +728,7 @@ function Details(){
   };
   const queued=queueTorrentSource(result.item.source,result.item.name||result.parsed.releaseName,organization);
   if(!queued.ok){setDownloadStatus(queued.reason||'AniOrbit could not queue this torrent.');setDownloadStatusError(true);return;}
-  setDownloadStatus('Found an English-tagged match: '+(result.parsed.releaseName||result.item.name)+'. Opening AniOrbit downloader…');
+  setDownloadStatus('Found an English-tagged match: '+(result.parsed.releaseName||result.item.name)+'. Opening Downloads…');
   setDownloadStatusError(false);
   navigate('/downloads?autodownload='+encodeURIComponent(queued.entry.id));
  };
