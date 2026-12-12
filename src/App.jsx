@@ -820,7 +820,6 @@ function Details(){
  <section className="ao-section ao-anime-torrent-links" aria-labelledby="ao-anime-downloads-title">
   <div className="ao-anime-torrent-heading">
    <div><span className="ao-discovery-kicker">YOUR IMPORTED TORRENT LIBRARY</span><h2 id="ao-anime-downloads-title">Automatic downloads</h2><p>AniOrbit matches this title and episode against magnets you already imported, preferring releases tagged English.</p></div>
-   <button type="button" className="ao-follow-button" onClick={()=>downloadFromLibrary(null)}>Download series</button>
   </div>
   {downloadStatus&&<p className={'ao-anime-torrent-message'+(downloadStatusError?' is-error':'')} role="status">{downloadStatus}</p>}
   <p className="ao-anime-torrent-footnote">English is matched from the release name. It is a language hint, not a guarantee that the media file contains an English audio track.</p>
