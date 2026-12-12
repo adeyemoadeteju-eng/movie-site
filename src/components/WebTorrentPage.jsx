@@ -360,7 +360,7 @@ export default function WebTorrentPage({ Header, Footer }) {
               : peers
                 ? (torrent.ready ? 'Peers responding · ' : 'Connecting · ') + peers + ' WebRTC peer' + (peers === 1 ? '' : 's')
                 : availability === 'no-peers'
-                  ? 'No peers found after 90 seconds'
+                  ? 'No WebRTC peers found after 90 seconds'
                   : !torrent.ready
                     ? 'Checking trackers and metadata'
                     : 'Metadata found · waiting for peers';
@@ -1010,7 +1010,7 @@ export default function WebTorrentPage({ Header, Footer }) {
                       <small className={'ao-webtorrent-availability is-' + (item.availability || 'checking')}>
                         {item.availability === 'online' ? 'Availability: peers responding'
                           : item.availability === 'metadata-found' ? 'Availability: metadata found; waiting for peers'
-                            : item.availability === 'no-peers' ? 'Availability: no peers found in 90s · may be temporarily offline'
+                            : item.availability === 'no-peers' ? 'Availability: no WebRTC peers in 90s · may be temporarily offline'
                               : item.availability === 'error' ? 'Availability: connection error'
                                 : 'Availability: checking'}
                       </small>
