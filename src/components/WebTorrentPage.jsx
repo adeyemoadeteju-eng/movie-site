@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import WebTorrent from 'webtorrent';
-import { organizeAnimeMedia } from '../utils/anime-media-organizer.js';
+import { classifyTorrentSource, organizeAnimeMedia } from '../utils/anime-media-organizer.js';
 
 const STORAGE_KEY = 'aniorbit-webtorrent-queue-v1';
 const WEBRTC_TRACKERS = [
@@ -89,19 +89,21 @@ const sourceIdentity = source => {
   }
 };
 const parseInputs = value => {
-  const lines = String(value || '')
-    .split(/[\n\r]+/)
-    .map(line => line.trim())
-    .filter(Boolean);
+  // Accept one link per line, or multiple links pasted with spaces between them.
+  const candidates = String(value || '').match(/magnet:\?[^\s"'<>]+|https?:\/\/[^\s"'<>]+/gi) || [];
   const found = new Map();
 
-  for (const line of lines) {
+  for (const candidate of candidates) {
+    const line = candidate.replace(/[;,]+$/g, '').trim();
     if (/^magnet:\?/i.test(line)) {
       try {
         const url = new URL(line);
-        const exactTopic = url.searchParams.get('xt') || '';
-        if (!/^urn:btih:[a-f0-9]{40}$/i.test(exactTopic) &&
-            !/^urn:btmh:[a-z0-9]+:[a-z0-9]+$/i.test(exactTopic)) continue;
+        const topics = url.searchParams.getAll('xt');
+        const hasValidTopic = topics.some(topic =>
+          /^urn:btih:(?:[a-f0-9]{40}|[a-z2-7]{32})$/i.test(topic) ||
+          /^urn:btmh:/i.test(topic)
+        );
+        if (!hasValidTopic) continue;
         found.set(sourceIdentity(line), line);
       } catch {
         // Ignore malformed magnet URIs.
@@ -111,11 +113,12 @@ const parseInputs = value => {
 
     try {
       const url = new URL(line);
-      if (url.protocol === 'https:' || url.protocol === 'http:') {
+      if ((url.protocol === 'https:' || url.protocol === 'http:') &&
+          /\.torrent$/i.test(url.pathname)) {
         found.set(sourceIdentity(line), line);
       }
     } catch {
-      // Ignore anything that is not a magnet URI or HTTP(S) URL.
+      // Ignore anything that is not a magnet URI or direct .torrent URL.
     }
   }
 
@@ -373,7 +376,7 @@ export default function WebTorrentPage({ Header, Footer }) {
     };
   }, [bootEngine]);
 
-  const addSource = (source, name) => {
+  const addSource = (source, name, organization = null) => {
     const client = clientRef.current;
     if (!client || client.destroyed) return false;
 
@@ -386,6 +389,7 @@ export default function WebTorrentPage({ Header, Footer }) {
       id,
       name: label,
       source,
+      ...(organization && typeof organization === 'object' ? { organization } : {}),
       status: 'Connecting',
       progress: 0,
       downloadSpeed: 0,
@@ -418,14 +422,27 @@ export default function WebTorrentPage({ Header, Footer }) {
     let added = 0;
     let duplicates = 0;
     for (const link of links) {
-      if (addSource(link)) added++;
+      const parsed = classifyTorrentSource(link);
+      const organization = {
+        title: parsed.title === 'Needs review' ? '' : parsed.title,
+        season: parsed.season,
+        episode: parsed.episode,
+        mediaType: parsed.mediaType,
+        year: parsed.year,
+        audioLanguages: parsed.audioLanguages,
+        subtitleLanguages: parsed.subtitleLanguages,
+        languageSource: 'magnet-display-name',
+        classificationConfidence: parsed.confidence
+      };
+      if (addSource(link, parsed.releaseName, organization)) added++;
       else duplicates++;
     }
 
     setInput('');
     setMessage(
-      'Added ' + added + ' torrent' + (added === 1 ? '' : 's') +
-      (duplicates ? ' · skipped ' + duplicates + ' duplicate or unavailable entries' : '') + '.'
+      'Imported ' + added + ' torrent' + (added === 1 ? '' : 's') +
+      (duplicates ? ' · skipped ' + duplicates + ' duplicate or unavailable entries' : '') +
+      '. AniOrbit will inspect the torrent file list when metadata arrives.'
     );
   };
 
@@ -640,6 +657,10 @@ export default function WebTorrentPage({ Header, Footer }) {
   const completed = items.filter(item => item.status === 'Complete').length;
   const animeGroups = organizeAnimeMedia(items);
   const organizedFileCount = animeGroups.reduce((total, group) => total + group.files.length, 0);
+  const importPreview = parseInputs(input).map(source => ({
+    source,
+    ...classifyTorrentSource(source)
+  }));
 
   const clearCompleted = async () => {
     const ids = items.filter(item => item.status === 'Complete').map(item => item.id);
@@ -710,12 +731,41 @@ export default function WebTorrentPage({ Header, Footer }) {
           <textarea
             value={input}
             onChange={event => setInput(event.target.value)}
-            placeholder={'Paste multiple magnet links or direct .torrent URLs — one per line'}
+            placeholder={'Paste as many magnet links as you like — one per line or separated by spaces'}
             aria-label="Torrent links"
           />
+          {importPreview.length > 0 && (
+            <div className="ao-webtorrent-import-preview" aria-live="polite">
+              <div className="ao-webtorrent-import-preview-head">
+                <b>Import preview</b>
+                <span>{importPreview.length} valid unique link{importPreview.length === 1 ? '' : 's'}</span>
+              </div>
+              <div className="ao-webtorrent-import-preview-list">
+                {importPreview.slice(0, 12).map(entry => (
+                  <article className="ao-webtorrent-import-preview-item" key={sourceIdentity(entry.source)}>
+                    <div className="ao-webtorrent-import-preview-copy">
+                      <b>{entry.title}</b>
+                      <span>{entry.mediaTypeLabel}{entry.year ? ' · ' + entry.year : ''}{entry.season ? ' · Season ' + entry.season : ''}{entry.episode ? ' · Episode ' + String(entry.episode).padStart(2, '0') : ''}</span>
+                      <small>
+                        {entry.audioLanguages.length
+                          ? 'Audio tags: ' + entry.audioLanguages.join(', ')
+                          : entry.dualAudioMentioned ? 'Dual audio noted · languages not named' : 'Audio tags not found'}
+                        {entry.subtitleLanguages.length ? ' · Subtitle tags: ' + entry.subtitleLanguages.join(', ') : ''}
+                        {' · verify after files load'}
+                      </small>
+                    </div>
+                    <span className={'ao-webtorrent-import-kind is-' + entry.mediaType}>{entry.mediaType === 'episode' ? 'EPISODE' : entry.mediaType === 'movie' ? 'MOVIE' : entry.mediaType === 'collection' ? 'COLLECTION' : 'REVIEW'}</span>
+                  </article>
+                ))}
+                {importPreview.length > 12 && (
+                  <p className="ao-webtorrent-import-more">And {importPreview.length - 12} more…</p>
+                )}
+              </div>
+            </div>
+          )}
           <div className="ao-webtorrent-add-row">
-            <span>Duplicate info hashes are skipped. Uploaded .torrent files are temporary for this browser session.</span>
-            <button type="button" disabled={!engineReady || !input.trim()} onClick={addMany}>Add all to queue</button>
+            <span>Duplicates are skipped. Imports are saved in this browser only; torrent files are inspected after metadata connects.</span>
+            <button type="button" disabled={!engineReady || importPreview.length === 0} onClick={addMany}>Import all {importPreview.length || ''}</button>
           </div>
           <p className="ao-webtorrent-status" role="status" aria-live="polite">{message}</p>
         </section>
