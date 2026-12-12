@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import WebTorrent from 'webtorrent';
 import { classifyTorrentSource, organizeAnimeMedia } from '../utils/anime-media-organizer.js';
 
@@ -166,6 +167,9 @@ export default function WebTorrentPage({ Header, Footer }) {
   const [items, setItems] = useState(() => readSaved().map(item => ({
     ...item,
     status: 'Queued',
+    availability: 'checking',
+    addedAt: Date.now(),
+    lastPeerAt: 0,
     progress: 0,
     downloadSpeed: 0,
     uploadSpeed: 0,
@@ -173,6 +177,8 @@ export default function WebTorrentPage({ Header, Footer }) {
     files: [],
     error: ''
   })));
+  const [searchParams] = useSearchParams();
+  const autoDownloadId = searchParams.get('autodownload') || '';
   const itemsRef = useRef(items);
   const clientRef = useRef(null);
   const serverRef = useRef(null);
@@ -181,6 +187,7 @@ export default function WebTorrentPage({ Header, Footer }) {
   const activeFileRef = useRef(null);
   const uploadRef = useRef(null);
   const timerRef = useRef(null);
+  const autoDownloadStartedRef = useRef(new Set());
 
   const [input, setInput] = useState('');
   const [engineReady, setEngineReady] = useState(false);
@@ -199,7 +206,10 @@ export default function WebTorrentPage({ Header, Footer }) {
   };
 
   const patch = (id, values) => {
-    updateItems(current => current.map(item => item.id === id ? { ...item, ...values } : item));
+    const next = updateItems(current => current.map(item => item.id === id ? { ...item, ...values } : item));
+    if (Object.prototype.hasOwnProperty.call(values, 'availability')) {
+      persistQueue(next);
+    }
   };
 
   const attachTorrent = (id, torrent, label) => {
@@ -211,6 +221,7 @@ export default function WebTorrentPage({ Header, Footer }) {
     torrent.on('error', error => {
       patch(id, {
         status: 'Error',
+        availability: 'error',
         error: String(error?.message || error)
       });
     });
@@ -218,10 +229,14 @@ export default function WebTorrentPage({ Header, Footer }) {
       patch(id, { status: 'Complete', progress: 100, downloadSpeed: 0 });
     });
     torrent.on('wire', () => {
-      patch(id, { peers: Number(torrent.numPeers) || 0 });
+      patch(id, {
+        peers: Number(torrent.numPeers) || 0,
+        availability: 'online',
+        lastPeerAt: Date.now()
+      });
     });
     torrent.on('noPeers', () => {
-      if (!torrent.paused && !torrent.done) {
+      if (!torrent.paused && !torrent.done && !(Number(torrent.numPeers) > 0)) {
         patch(id, { status: 'Waiting for WebRTC peers' });
       }
     });
@@ -233,10 +248,18 @@ export default function WebTorrentPage({ Header, Footer }) {
         size: Number(file.length) || 0,
         type: file.type || 'application/octet-stream'
       }));
+
+      // Keep imported entries as a catalogue. Only a file the user selects
+      // for download/playback should be selected for transfer.
+      for (const file of torrent.files || []) {
+        try { file.deselect(); } catch {}
+      }
+
       patch(id, {
         name: torrent.name || label,
         files,
-        status: torrent.done ? 'Complete' : (torrent.numPeers ? 'Connected' : 'Searching for WebRTC peers'),
+        status: torrent.done ? 'Complete' : (torrent.numPeers ? 'Connected · files indexed' : 'Metadata found'),
+        availability: torrent.numPeers ? 'online' : 'metadata-found',
         error: ''
       });
     };
@@ -312,31 +335,47 @@ export default function WebTorrentPage({ Header, Footer }) {
 
     timerRef.current = window.setInterval(() => {
       setItems(current => {
+        let availabilityChanged = false;
+        const now = Date.now();
         const next = current.map(item => {
           const torrent = torrentsRef.current.get(item.id);
           if (!torrent) return item;
           if (item.status === 'Error') return item;
 
+          const peers = Number(torrent.numPeers) || 0;
+          let availability = peers > 0 ? 'online' : (item.availability || 'checking');
+          const lastSeen = Number(item.lastPeerAt || item.addedAt) || now;
+          if (peers > 0) {
+            availability = 'online';
+          } else if (now - lastSeen >= 90000 && availability !== 'error') {
+            availability = 'no-peers';
+          }
+          if (availability !== item.availability) availabilityChanged = true;
+
           const status = torrent.done
             ? 'Complete'
             : torrent.paused
               ? 'Paused'
-              : !torrent.ready
-                ? 'Fetching metadata'
-                : torrent.numPeers
-                  ? 'Downloading · ' + torrent.numPeers + ' WebRTC peer' + (torrent.numPeers === 1 ? '' : 's')
-                  : 'Searching for WebRTC peers';
+              : peers
+                ? (torrent.ready ? 'Peers responding · ' : 'Connecting · ') + peers + ' WebRTC peer' + (peers === 1 ? '' : 's')
+                : availability === 'no-peers'
+                  ? 'No peers found after 90 seconds'
+                  : !torrent.ready
+                    ? 'Checking trackers and metadata'
+                    : 'Metadata found · waiting for peers';
 
           return {
             ...item,
+            availability,
             progress: Math.max(0, Math.min(100, Number(torrent.progress || 0) * 100)),
             downloadSpeed: Number(torrent.downloadSpeed) || 0,
             uploadSpeed: Number(torrent.uploadSpeed) || 0,
-            peers: Number(torrent.numPeers) || 0,
+            peers,
             status: item.status === 'Complete' && torrent.done ? 'Complete' : status
           };
         });
         itemsRef.current = next;
+        if (availabilityChanged) persistQueue(next);
         return next;
       });
     }, 1000);
@@ -390,7 +429,10 @@ export default function WebTorrentPage({ Header, Footer }) {
       name: label,
       source,
       ...(organization && typeof organization === 'object' ? { organization } : {}),
-      status: 'Connecting',
+      status: 'Checking availability',
+      availability: 'checking',
+      addedAt: Date.now(),
+      lastPeerAt: 0,
       progress: 0,
       downloadSpeed: 0,
       uploadSpeed: 0,
@@ -469,7 +511,10 @@ export default function WebTorrentPage({ Header, Footer }) {
           id,
           name: label,
           source: 'upload:' + file.name,
-          status: 'Connecting',
+          status: 'Checking availability',
+          availability: 'checking',
+          addedAt: Date.now(),
+          lastPeerAt: 0,
           progress: 0,
           downloadSpeed: 0,
           uploadSpeed: 0,
@@ -491,6 +536,34 @@ export default function WebTorrentPage({ Header, Footer }) {
       setMessage('Added ' + added + ' .torrent file' + (added === 1 ? '' : 's') + '. Re-select uploaded files after refreshing the page.');
     }
     event.target.value = '';
+  };
+
+  const retryTorrent = async id => {
+    const client = clientRef.current;
+    const item = itemsRef.current.find(entry => entry.id === id);
+    if (!client || client.destroyed || !item) return;
+
+    try {
+      const oldTorrent = torrentsRef.current.get(id);
+      if (oldTorrent) {
+        try { await client.remove(oldTorrent); } catch { try { oldTorrent.destroy(); } catch {} }
+      }
+      torrentsRef.current.delete(id);
+      patch(id, {
+        status: 'Checking availability',
+        availability: 'checking',
+        addedAt: Date.now(),
+        lastPeerAt: 0,
+        peers: 0,
+        progress: 0,
+        error: ''
+      });
+      const torrent = client.add(item.source);
+      attachTorrent(id, torrent, item.name);
+      setMessage('Rechecking ' + item.name + ' for WebRTC peers.');
+    } catch (error) {
+      patch(id, { status: 'Error', availability: 'error', error: String(error?.message || error) });
+    }
   };
 
   const togglePause = id => {
@@ -621,6 +694,7 @@ export default function WebTorrentPage({ Header, Footer }) {
 
     setBusyDownloads(current => ({ ...current, [item.id + ':' + file.index]: true }));
     try {
+      target.select(10);
       const suggestedName = safeFileName(file.name);
 
       if (typeof window.showSaveFilePicker === 'function') {
@@ -650,6 +724,62 @@ export default function WebTorrentPage({ Header, Footer }) {
       setBusyDownloads(current => ({ ...current, [item.id + ':' + file.index]: false }));
     }
   };
+
+  useEffect(() => {
+    if (!autoDownloadId || !engineReady || !serverReady) return;
+    if (autoDownloadStartedRef.current.has(autoDownloadId)) return;
+
+    const item = items.find(entry => entry.id === autoDownloadId);
+    if (!item) return;
+    if (item.availability === 'no-peers' || item.availability === 'error') {
+      setMessage('This English-tagged torrent has no responding peers. Check its availability in your library and retry later.');
+      return;
+    }
+    if (!item.files?.length) return;
+
+    const mediaFiles = item.files.filter(file => isMediaFile(file.name));
+    const wantedEpisode = Number(item.organization?.episode) || null;
+    let selectedFile = null;
+
+    if (wantedEpisode) {
+      selectedFile = mediaFiles.find(file =>
+        Number(classifyAnimeFile(file.name, item.name).episode) === wantedEpisode
+      ) || null;
+    }
+    if (!selectedFile && mediaFiles.length === 1) selectedFile = mediaFiles[0];
+
+    if (!selectedFile) {
+      if (mediaFiles.length > 1) {
+        setMessage('The torrent is available, but AniOrbit could not safely identify one episode file. Choose the correct file from the list below.');
+      } else if (!mediaFiles.length) {
+        setMessage('Torrent metadata arrived, but no supported media file was found.');
+      }
+      return;
+    }
+
+    const torrent = torrentsRef.current.get(item.id);
+    const target = torrent?.files?.[selectedFile.index];
+    if (!target || !target.streamURL) {
+      setMessage('The selected file is ready, but the browser download stream is not available yet.');
+      return;
+    }
+
+    autoDownloadStartedRef.current.add(autoDownloadId);
+    try {
+      target.select(10);
+      const anchor = document.createElement('a');
+      anchor.href = target.streamURL;
+      anchor.download = safeFileName(selectedFile.name);
+      anchor.rel = 'noopener';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setMessage('Started the browser download for ' + selectedFile.name + '.');
+    } catch (error) {
+      autoDownloadStartedRef.current.delete(autoDownloadId);
+      setMessage('Automatic download could not start: ' + String(error?.message || error) + '. Use the Download button beside the file.');
+    }
+  }, [autoDownloadId, engineReady, serverReady, items]);
 
   const totalDown = items.reduce((sum, item) => sum + (item.downloadSpeed || 0), 0);
   const totalUp = items.reduce((sum, item) => sum + (item.uploadSpeed || 0), 0);
@@ -872,6 +1002,13 @@ export default function WebTorrentPage({ Header, Footer }) {
                         {item.peers ? ' · ' + item.peers + ' peers' : ''}
                         {item.error ? ' · ' + item.error : ''}
                       </span>
+                      <small className={'ao-webtorrent-availability is-' + (item.availability || 'checking')}>
+                        {item.availability === 'online' ? 'Availability: peers responding'
+                          : item.availability === 'metadata-found' ? 'Availability: metadata found; waiting for peers'
+                            : item.availability === 'no-peers' ? 'Availability: no peers found in 90s · may be temporarily offline'
+                              : item.availability === 'error' ? 'Availability: connection error'
+                                : 'Availability: checking'}
+                      </small>
                       <div className="ao-webtorrent-progress">
                         <i style={{ width: item.progress + '%' }} />
                       </div>
@@ -888,6 +1025,11 @@ export default function WebTorrentPage({ Header, Footer }) {
                       >
                         {item.status === 'Paused' ? 'Resume' : 'Pause'}
                       </button>
+                      {(item.availability === 'no-peers' || item.availability === 'error') && (
+                        <button type="button" className="ao-webtorrent-remove" onClick={() => retryTorrent(item.id)}>
+                          Retry check
+                        </button>
+                      )}
                       <button type="button" className="ao-webtorrent-remove" onClick={() => removeTorrent(item.id)}>
                         Remove
                       </button>
@@ -962,7 +1104,7 @@ export default function WebTorrentPage({ Header, Footer }) {
         </section>
 
         <p className="ao-webtorrent-footnote">
-          The queue is saved in this browser; uploaded .torrent files must be selected again after a refresh.
+          Your imported torrent catalogue is saved in this browser. AniOrbit checks peers and metadata, but does not download every entry until you choose a file.
           WebTorrent in browsers connects to WebRTC-capable peers through WebSocket trackers. Regular BitTorrent-only peers cannot connect.
           Transfers still use your device’s network and local browser storage; this is not a remote/cloud downloader.
         </p>
