@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { classifyAnimeFile, classifyTorrentSource, organizeAnimeMedia } from '../../src/utils/anime-media-organizer.js'
-import { normalizeTorrentSource } from '../../src/utils/webtorrent-handoff.js'
+import { normalizeTorrentSource, parseTorrentBatch } from '../../src/utils/webtorrent-handoff.js'
 
 test('recognizes common anime episode filename formats', () => {
   expect(classifyAnimeFile('[SubsPlease] Frieren - 02 (1080p).mkv')).toMatchObject({
@@ -74,6 +74,16 @@ test('groups matching episode files under one anime title and sorts episodes', (
   expect(groups[0].files[0].torrentId).toBe('torrent-frieren')
 })
 
+
+test('parses magnets pasted back-to-back with no spaces or line breaks', () => {
+  const first = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=One+Show+S01E01+ENG&tr=udp%3A%2F%2Ftracker.one%3A80%2Fannounce';
+  const second = 'magnet:?xt=urn:btih:1123456789abcdef0123456789abcdef01234567&dn=Two+Show+S01E02+ENG&tr=udp%3A%2F%2Ftracker.two%3A80%2Fannounce';
+  const third = 'magnet:?xt=urn:btih:2123456789abcdef0123456789abcdef01234567&dn=Three+Show+S01E03+ENG&tr=udp%3A%2F%2Ftracker.three%3A80%2Fannounce';
+
+  expect(parseTorrentBatch(first + second + third)).toEqual([first, second, third]);
+  expect(parseTorrentBatch(first + '\n' + second + '\r\n' + third)).toEqual([first, second, third]);
+  expect(parseTorrentBatch(first + '\n' + first + '\n' + third)).toEqual([first, third]);
+});
 
 test('validates browser torrent handoff links', () => {
   const magnet = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sample'
