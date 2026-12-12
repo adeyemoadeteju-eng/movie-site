@@ -220,10 +220,11 @@ function isMediaFile(name) {
   return /\.(?:mkv|mp4|m4v|webm|avi|mov|ogv)$/i.test(String(name || ''));
 }
 
-function chooseFile(torrent, requestedEpisode, title) {
+function chooseFile(torrent, requestedEpisode, title, mediaType) {
   const media = (torrent.files || []).filter(file => isMediaFile(file.name));
   if (!media.length) throw new Error('No playable video file was found in this torrent.');
   if (media.length === 1) return media[0];
+  if (mediaType === 'movie') return media.slice().sort((a, b) => Number(b.length || 0) - Number(a.length || 0))[0];
 
   const episode = Number(requestedEpisode) || null;
   if (episode) {
@@ -272,7 +273,7 @@ async function startDownload(user, payload) {
   try {
     torrent = client.add(source, { path: DOWNLOAD_ROOT });
     await waitForMetadata(torrent, METADATA_TIMEOUT_MS);
-    const file = chooseFile(torrent, payload.episode, payload.title);
+    const file = chooseFile(torrent, payload.episode, payload.title, payload.mediaType);
     for (const other of torrent.files || []) {
       try {
         if (other === file) other.select();
