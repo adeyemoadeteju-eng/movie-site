@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import WebTorrent from 'webtorrent';
+import { organizeAnimeMedia } from '../utils/anime-media-organizer.js';
 
 const STORAGE_KEY = 'aniorbit-webtorrent-queue-v1';
 const WEBRTC_TRACKERS = [
@@ -180,6 +181,7 @@ export default function WebTorrentPage({ Header, Footer }) {
   const [message, setMessage] = useState('Starting the browser torrent engine…');
   const [active, setActive] = useState(null);
   const [busyDownloads, setBusyDownloads] = useState({});
+  const [audioStatus, setAudioStatus] = useState('English audio is checked when playback starts.');
 
   const updateItems = updater => {
     const next = typeof updater === 'function' ? updater(itemsRef.current) : updater;
@@ -486,6 +488,42 @@ export default function WebTorrentPage({ Header, Footer }) {
     }
   };
 
+  const selectEnglishAudio = () => {
+    const video = videoRef.current;
+    const tracks = video?.audioTracks;
+
+    if (!tracks || typeof tracks.length !== 'number') {
+      setAudioStatus('This browser does not expose audio-track details for this file. Default audio is unchanged.');
+      return;
+    }
+
+    const availableTracks = Array.from({ length: tracks.length }, (_, index) => tracks[index]);
+    if (!availableTracks.length) {
+      setAudioStatus('No separate audio tracks were exposed. Default audio is unchanged.');
+      return;
+    }
+
+    const englishIndex = availableTracks.findIndex(track => {
+      const language = String(track.language || '').toLowerCase().split(/[-_]/)[0];
+      const label = String(track.label || '');
+      return language === 'en' || language === 'eng' || /\benglish\b/i.test(label);
+    });
+
+    if (englishIndex < 0) {
+      setAudioStatus('No English-labelled audio track was found. The file default is being used.');
+      return;
+    }
+
+    try {
+      availableTracks.forEach((track, index) => {
+        track.enabled = index === englishIndex;
+      });
+      setAudioStatus('English audio selected automatically.');
+    } catch {
+      setAudioStatus('English audio was found, but this browser would not let AniOrbit switch tracks.');
+    }
+  };
+
   const stopPlayback = () => {
     try {
       activeFileRef.current?.deselect();
@@ -595,6 +633,8 @@ export default function WebTorrentPage({ Header, Footer }) {
   const totalUp = items.reduce((sum, item) => sum + (item.uploadSpeed || 0), 0);
   const totalPeers = items.reduce((sum, item) => sum + (item.peers || 0), 0);
   const completed = items.filter(item => item.status === 'Complete').length;
+  const animeGroups = organizeAnimeMedia(items);
+  const organizedFileCount = animeGroups.reduce((total, group) => total + group.files.length, 0);
 
   const clearCompleted = async () => {
     const ids = items.filter(item => item.status === 'Complete').map(item => item.id);
@@ -673,6 +713,73 @@ export default function WebTorrentPage({ Header, Footer }) {
             <button type="button" disabled={!engineReady || !input.trim()} onClick={addMany}>Add all to queue</button>
           </div>
           <p className="ao-webtorrent-status" role="status" aria-live="polite">{message}</p>
+        </section>
+
+        <section className="ao-webtorrent-panel ao-webtorrent-anime-library">
+          <div className="ao-webtorrent-panel-head">
+            <div>
+              <span className="ao-webtorrent-eyebrow">AUTO-ORGANIZED LIBRARY</span>
+              <h2>Anime &amp; episodes <small>{organizedFileCount} media files</small></h2>
+            </div>
+            <span className="ao-webtorrent-library-count">{animeGroups.length} groups</span>
+          </div>
+
+          {!animeGroups.length ? (
+            <div className="ao-webtorrent-empty">
+              <span>▤</span>
+              <b>Your anime library will appear here</b>
+              <p>Add a magnet link or .torrent file. AniOrbit will organize media after torrent metadata reveals the filenames.</p>
+            </div>
+          ) : (
+            <div className="ao-webtorrent-anime-groups">
+              {animeGroups.map(group => (
+                <article className="ao-webtorrent-anime-group" key={group.title}>
+                  <div className="ao-webtorrent-anime-group-head">
+                    <div>
+                      <b>{group.title}</b>
+                      <span>{group.files.length} media file{group.files.length === 1 ? '' : 's'}</span>
+                    </div>
+                    {group.title === 'Needs review' && <span className="ao-webtorrent-review-label">REVIEW TITLE</span>}
+                  </div>
+                  <div className="ao-webtorrent-anime-episodes">
+                    {group.files.map(file => {
+                      const owner = items.find(item => item.id === file.torrentId);
+                      const fileKey = file.torrentId + ':' + file.index;
+                      const episodeLabel = file.episode
+                        ? (file.season ? 'Season ' + file.season + ' · ' : '') + 'Episode ' + String(file.episode).padStart(2, '0')
+                        : 'Episode not detected';
+                      return (
+                        <div className="ao-webtorrent-anime-episode" key={fileKey}>
+                          <div className="ao-webtorrent-anime-episode-copy">
+                            <b>{episodeLabel}</b>
+                            <span title={file.name}>{file.name}</span>
+                            <small>{file.torrentName} · {file.status}</small>
+                            <small className="ao-webtorrent-audio-hint">Audio: checked when played</small>
+                          </div>
+                          <div className="ao-webtorrent-anime-episode-actions">
+                            <button
+                              type="button"
+                              onClick={() => owner && playFile(owner, file)}
+                              disabled={!owner || !serverReady}
+                            >
+                              Play
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => owner && downloadFile(owner, file)}
+                              disabled={!owner || Boolean(busyDownloads[fileKey])}
+                            >
+                              {busyDownloads[fileKey] ? 'Saving…' : 'Download'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
         </section>
 
         <section className="ao-webtorrent-panel">
@@ -787,6 +894,8 @@ export default function WebTorrentPage({ Header, Footer }) {
             playsInline
             preload="metadata"
             className="ao-webtorrent-video"
+            onLoadedMetadata={selectEnglishAudio}
+            onCanPlay={selectEnglishAudio}
             onError={() => setMessage('Playback failed. This browser may not support the file container or video codec. Try downloading the file instead.')}
           />
           <p className="ao-webtorrent-player-note">
@@ -794,6 +903,7 @@ export default function WebTorrentPage({ Header, Footer }) {
               ? 'Streaming ' + active.name + ' from ' + active.torrentName + '. The browser buffers the requested portions as they arrive.'
               : 'Choose Play beside a compatible media file. MP4 and WebM are the safest browser formats; MKV/HEVC support varies by device.'}
           </p>
+          <p className="ao-webtorrent-audio-status" role="status" aria-live="polite">{audioStatus}</p>
         </section>
 
         <p className="ao-webtorrent-footnote">
