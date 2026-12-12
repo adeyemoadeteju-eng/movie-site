@@ -140,7 +140,7 @@ export function classifyTorrentSource(source) {
     releaseName = '';
   }
 
-  releaseName = releaseName.replace(/\+/g, ' ').replace(/\s+/g, ' ').trim();
+  releaseName = releaseName.replace(/\s+/g, ' ').trim();
   if (!releaseName) {
     return {
       releaseName: 'Torrent name unavailable',
