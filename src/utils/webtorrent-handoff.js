@@ -23,6 +23,55 @@ export function normalizeTorrentSource(value) {
   }
 }
 
+
+/**
+ * Parses a batch of magnet URIs even when they are pasted directly together
+ * without spaces or line breaks. Tracker URLs stay inside their magnet URI.
+ * Direct HTTPS .torrent URLs are accepted as separate entries too.
+ */
+export function parseTorrentBatch(value) {
+  const input = String(value || '');
+  const found = new Map();
+
+  const magnetChunks = input
+    .split(/(?=magnet:\?)/i)
+    .map(chunk => chunk.trim())
+    .filter(chunk => /^magnet:\?/i.test(chunk));
+
+  for (const chunk of magnetChunks) {
+    const source = chunk.replace(/[\s,;]+$/g, '');
+    try {
+      const url = new URL(source);
+      const topics = url.searchParams.getAll('xt');
+      const topic = topics.find(value =>
+        /^urn:btih:(?:[a-f0-9]{40}|[a-z2-7]{32})$/i.test(value) ||
+        /^urn:btmh:/i.test(value)
+      );
+      if (!topic) continue;
+      const identity = topic.toLowerCase();
+      if (!found.has(identity)) found.set(identity, source);
+    } catch {
+      // Ignore malformed chunks without discarding other valid links.
+    }
+  }
+
+  const directUrls = input.match(/https?:\/\/[^\s"'<>]+/gi) || [];
+  for (const candidate of directUrls) {
+    const source = candidate.replace(/[),;]+$/g, '');
+    const normalized = normalizeTorrentSource(source);
+    if (!normalized) continue;
+    try {
+      const url = new URL(normalized);
+      const identity = url.href;
+      if (!found.has(identity)) found.set(identity, normalized);
+    } catch {
+      // normalizeTorrentSource already rejects malformed URLs.
+    }
+  }
+
+  return [...found.values()];
+}
+
 function readQueue() {
   try {
     const items = JSON.parse(localStorage.getItem(WEBTORRENT_QUEUE_KEY) || '[]');
