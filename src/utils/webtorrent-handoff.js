@@ -122,14 +122,15 @@ export function findTorrentForMedia({
     if (englishTagged) englishMatches++;
 
     const availability = String(item.availability || 'unknown');
-    if (availability === 'no-peers' || availability === 'error') {
-      unavailableMatches++;
-      continue;
-    }
+    if (availability === 'no-peers' || availability === 'error') unavailableMatches++;
 
+    // Prefer currently responding swarms, but still allow a stale/unavailable
+    // record to be rechecked by the WebTorrent page before any file is saved.
     const availabilityScore = availability === 'online' ? 30
       : availability === 'metadata-found' ? 15
-        : 0;
+        : availability === 'no-peers' ? -40
+          : availability === 'error' ? -80
+            : 0;
     const episodeScore = requestedEpisode && candidateEpisode === requestedEpisode ? 100
       : requestedEpisode && !candidateEpisode ? 20
         : 0;
@@ -155,9 +156,6 @@ export function findTorrentForMedia({
 
   if (ranked.length) {
     return { status: 'match', ...ranked[0], alternatives: ranked.slice(1) };
-  }
-  if (unavailableMatches) {
-    return { status: 'unavailable', titleMatches, unavailableMatches };
   }
   if (titleMatches && requireEnglish && !englishMatches) {
     return { status: 'no-english', titleMatches };
