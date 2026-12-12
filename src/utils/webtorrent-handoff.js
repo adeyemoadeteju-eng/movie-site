@@ -57,7 +57,10 @@ function titleSimilarity(left, right) {
   const bWords = new Set(b.split(' ').filter(word => word.length > 1));
   if (aWords.size < 2 || bWords.size < 2) return 0;
   const overlap = [...aWords].filter(word => bWords.has(word)).length;
-  const coverage = overlap / Math.max(aWords.size, bWords.size);
+  const smallerSize = Math.min(aWords.size, bWords.size);
+  const largerSize = Math.max(aWords.size, bWords.size);
+  if (smallerSize >= 2 && overlap === smallerSize) return 0.9;
+  const coverage = overlap / largerSize;
   return coverage >= 0.86 ? coverage : 0;
 }
 
@@ -110,11 +113,10 @@ export function findTorrentForMedia({
     if (requestedEpisode && candidateEpisode && candidateEpisode !== requestedEpisode) continue;
     if (requestedEpisode && candidateEpisode === requestedEpisode) episodeMatches++;
 
-    const languages = Array.isArray(organization.audioLanguages)
+    const languages = Array.isArray(organization.audioLanguages) && organization.audioLanguages.length
       ? organization.audioLanguages
       : parsed.audioLanguages;
-    const englishTagged = languages.some(value => /^(?:english|eng|en)$/i.test(String(value))) ||
-      /\b(?:ENG|ENGLISH)\b/i.test(parsed.releaseName || '');
+    const englishTagged = languages.some(value => /^(?:english|eng|en)$/i.test(String(value)));
     if (requireEnglish && !englishTagged) continue;
     if (englishTagged) englishMatches++;
 
