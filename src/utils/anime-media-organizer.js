@@ -22,6 +22,7 @@ function parseEpisodeToken(value) {
     { regex: /(?:^|[\s._-])S(\d{1,2})[\s._-]*E(\d{1,3})(?:v\d)?(?=$|[\s._[(])/i, kind: 'season-episode' },
     { regex: /(?:^|[\s._-])(\d{1,2})x(\d{1,3})(?=$|[\s._[(])/i, kind: 'season-episode' },
     { regex: /(?:^|[\s._-])Season[\s._-]*(\d{1,2}).*?Episode[\s._-]*(\d{1,3})(?=$|[\s._[(])/i, kind: 'season-episode' },
+    { regex: /(?:^|[\s._-])Ep?[\s._-]*(\d{1,3})(?=$|[\s._[(])/i, kind: 'episode' },
     { regex: /(?:^|[\s._-])Episode[\s._-]*(\d{1,3})(?=$|[\s._[(])/i, kind: 'episode' },
     { regex: /(?:^|\s)-\s*(\d{1,3})(?:v\d)?(?=$|[\s._[(])/i, kind: 'episode' },
     { regex: /(?:^|\s)\[(\d{1,3})(?:v\d)?\](?=$|[\s._])/i, kind: 'episode' }
