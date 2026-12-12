@@ -416,9 +416,29 @@ export default function WebTorrentPage({ Header, Footer }) {
     };
   }, [bootEngine]);
 
+  useEffect(() => {
+    if (!engineReady) return;
+    const client = clientRef.current;
+    if (!client || client.destroyed) return;
+
+    for (const item of itemsRef.current) {
+      if (!item.source || item.source.startsWith('upload:') || torrentsRef.current.has(item.id)) continue;
+      try {
+        const torrent = client.add(item.source);
+        attachTorrent(item.id, torrent, item.name);
+      } catch (error) {
+        patch(item.id, {
+          status: 'Error',
+          availability: 'error',
+          error: String(error?.message || error)
+        });
+      }
+    }
+  }, [engineReady]);
+
   const addSource = (source, name, organization = null) => {
     const client = clientRef.current;
-    if (!client || client.destroyed) return false;
+    const canCheckNow = Boolean(client && !client.destroyed);
 
     const identity = sourceIdentity(source);
     if (itemsRef.current.some(item => sourceIdentity(item.source) === identity)) return false;
@@ -430,7 +450,7 @@ export default function WebTorrentPage({ Header, Footer }) {
       name: label,
       source,
       ...(organization && typeof organization === 'object' ? { organization } : {}),
-      status: 'Checking availability',
+      status: canCheckNow ? 'Checking availability' : 'Saved in local catalogue',
       availability: 'checking',
       addedAt: Date.now(),
       lastPeerAt: 0,
@@ -445,12 +465,16 @@ export default function WebTorrentPage({ Header, Footer }) {
     const next = updateItems(current => [entry, ...current]);
     persistQueue(next);
 
+    // Saving the magnet is independent of the WebTorrent engine. If the
+    // engine is down, the catalogue survives and will be checked on next start.
+    if (!canCheckNow) return true;
+
     try {
       const torrent = client.add(source);
       attachTorrent(id, torrent, label);
       return true;
     } catch (error) {
-      patch(id, { status: 'Error', error: String(error?.message || error) });
+      patch(id, { status: 'Error', availability: 'error', error: String(error?.message || error) });
       return false;
     }
   };
@@ -482,10 +506,13 @@ export default function WebTorrentPage({ Header, Footer }) {
     }
 
     setInput('');
+    const engineAvailable = Boolean(clientRef.current && !clientRef.current.destroyed);
     setMessage(
-      'Imported ' + added + ' torrent' + (added === 1 ? '' : 's') +
-      (duplicates ? ' · skipped ' + duplicates + ' duplicate or unavailable entries' : '') +
-      '. AniOrbit will inspect the torrent file list when metadata arrives.'
+      'Saved ' + added + ' torrent' + (added === 1 ? '' : 's') + ' to your local catalogue' +
+      (duplicates ? ' · skipped ' + duplicates + ' duplicate entries' : '') +
+      (engineAvailable
+        ? '. AniOrbit is checking their WebRTC availability.'
+        : '. Availability checks will start when the browser torrent engine is available.')
     );
   };
 
@@ -900,7 +927,7 @@ export default function WebTorrentPage({ Header, Footer }) {
           )}
           <div className="ao-webtorrent-add-row">
             <span>Duplicates are skipped. Imports are saved in this browser only; torrent files are inspected after metadata connects.</span>
-            <button type="button" disabled={!engineReady || importPreview.length === 0} onClick={addMany}>Import all {importPreview.length || ''}</button>
+            <button type="button" disabled={importPreview.length === 0} onClick={addMany}>Import all {importPreview.length || ''}</button>
           </div>
           <p className="ao-webtorrent-status" role="status" aria-live="polite">{message}</p>
         </section>
