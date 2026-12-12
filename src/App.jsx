@@ -1192,7 +1192,6 @@ function DirectMediaPlayer({source,intro,outro,autoSkip,onAutoSkip,id,episode,au
 function Watch(){
  const {id,episode,audio}=useParams();const [params]=useSearchParams();const navigate=useNavigate();
  const episodeNumberForTorrent=Math.max(1,Number(episode)||1);
- const watchTorrentLinks=readAnimeTorrentLinks().filter(link=>link.animeId===String(id)&&Number(link.episode)===episodeNumberForTorrent);
  const mal=params.get('mal')||'';const name=params.get('title')||'Anime';
  const [sources,setSources]=useState([]);const [active,setActive]=useState(0);const [loading,setLoading]=useState(true);const [loadingStage,setLoadingStage]=useState('Starting playback…');const [error,setError]=useState('');
  const [embedSlowHint,setEmbedSlowHint]=useState(false);
@@ -1541,7 +1540,6 @@ function Watch(){
    {source&&<div className="ao-server-tools"><button type="button" onClick={tryNextServer} disabled={sources.length<2}>Try next server</button><button type="button" onClick={makePreferred}>Use as preferred server</button><button type="button" onClick={reportUnreliable}>Mark as not working</button><span>{isServerReportedUnreliable(source)?'Marked unreliable on this device. ':''}{preferredMessage}</span></div>}
   </div>
  </>:<p className="ao-error">{error||'No source available.'}</p>}
- {watchTorrentLinks.length>0&&<section className="ao-anime-watch-downloads" aria-label="Episode download links">
   <div><span className="ao-discovery-kicker">ANIORBIT BROWSER DOWNLOADS</span><h2>Downloads for this episode</h2></div>
   {watchTorrentLinks.map(link=><div className="ao-anime-torrent-link" key={link.id}>
    <div><b>{link.label}</b><small>{link.url.startsWith('magnet:')?'Magnet link':'HTTPS .torrent file'} · English audio not verified</small></div>
