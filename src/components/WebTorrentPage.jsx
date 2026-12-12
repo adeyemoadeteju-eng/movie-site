@@ -38,10 +38,11 @@ const persistQueue = items => {
       JSON.stringify(
         items
           .filter(item => item.source && !item.source.startsWith('upload:'))
-          .map(({ id, name, source, organization }) => ({
+          .map(({ id, name, source, organization, availability }) => ({
             id,
             name,
             source,
+            availability: availability || 'checking',
             ...(organization && typeof organization === 'object' ? { organization } : {})
           }))
       )
