@@ -87,8 +87,8 @@ export function classifyAnimeFile(fileName, torrentName = '') {
     const folderEpisode = parseEpisodeToken(folderParts[folderParts.length - 1]);
     return {
       title: folderEpisode?.title || folderTitle,
-      season: folderEpisode?.season ?? seasonFromPath(parts),
-      episode: folderEpisode?.episode ?? null,
+      season: fromFile?.season ?? folderEpisode?.season ?? seasonFromPath(parts),
+      episode: fromFile?.episode ?? folderEpisode?.episode ?? null,
       confidence: 'folder'
     };
   }
