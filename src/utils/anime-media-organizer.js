@@ -106,6 +106,100 @@ export function classifyAnimeFile(fileName, torrentName = '') {
   return { title: 'Needs review', season: null, episode: null, confidence: 'unknown' };
 }
 
+
+const RELEASE_LANGUAGES = [
+  { label: 'English', pattern: /\\b(?:ENG|ENGLISH)\\b/i },
+  { label: 'Italian', pattern: /\\b(?:ITA|ITALIAN)\\b/i },
+  { label: 'Japanese', pattern: /\\b(?:JAP|JPN|JAPANESE)\\b/i },
+  { label: 'French', pattern: /\\b(?:FRE|FRA|FRENCH)\\b/i },
+  { label: 'Spanish', pattern: /\\b(?:SPA|SPANISH)\\b/i },
+  { label: 'German', pattern: /\\b(?:GER|DEU|GERMAN)\\b/i },
+  { label: 'Portuguese', pattern: /\\b(?:POR|PTBR|PORTUGUESE)\\b/i },
+  { label: 'Korean', pattern: /\\b(?:KOR|KOREAN)\\b/i },
+  { label: 'Chinese', pattern: /\\b(?:CHI|CHN|CHINESE)\\b/i }
+];
+
+function readReleaseLanguages(value) {
+  return RELEASE_LANGUAGES
+    .filter(entry => entry.pattern.test(String(value || '')))
+    .map(entry => entry.label);
+}
+
+/**
+ * Best-effort classification from the magnet's display-name (dn) field.
+ * It does not inspect torrent contents or verify audio/subtitle tracks.
+ */
+export function classifyTorrentSource(source) {
+  let releaseName = '';
+  try {
+    const url = new URL(String(source || '').trim());
+    releaseName = url.protocol === 'magnet:'
+      ? String(url.searchParams.get('dn') || '')
+      : decodeURIComponent(url.pathname.split('/').pop() || '');
+  } catch {
+    releaseName = '';
+  }
+
+  releaseName = releaseName.replace(/\\+/g, ' ').replace(/\\s+/g, ' ').trim();
+  if (!releaseName) {
+    return {
+      releaseName: 'Torrent name unavailable',
+      title: 'Needs review',
+      mediaType: 'unknown',
+      mediaTypeLabel: 'Needs review',
+      season: null,
+      episode: null,
+      year: null,
+      audioLanguages: [],
+      subtitleLanguages: [],
+      dualAudioMentioned: false,
+      confidence: 'unknown'
+    };
+  }
+
+  const episode = parseEpisodeToken(releaseName);
+  const yearMatch = /\\b(19\\d{2}|20\\d{2})\\b/.exec(releaseName);
+  const qualityMatch = /\\b(?:2160p|1440p|1080p|720p|480p|360p|4k|8k|x264|x265|h264|h265|hevc|av1|10bit|8bit|bluray|blu[ .-]?ray|web[ .-]?dl|webrip|hdtv)\\b/i.exec(releaseName);
+  const cutPoints = [yearMatch?.index, qualityMatch?.index].filter(value => Number.isInteger(value));
+  const titleSource = episode?.title || (cutPoints.length
+    ? releaseName.slice(0, Math.min(...cutPoints))
+    : releaseName);
+  const title = cleanTitle(titleSource) || 'Needs review';
+
+  const subtitleMarker = /\\b(?:SUBS?|SUBTITLES?)\\b/i.exec(releaseName);
+  const audioText = subtitleMarker ? releaseName.slice(0, subtitleMarker.index) : releaseName;
+  const subtitleText = subtitleMarker ? releaseName.slice(subtitleMarker.index) : '';
+  const audioLanguages = readReleaseLanguages(audioText);
+  const subtitleLanguages = readReleaseLanguages(subtitleText);
+  const mediaType = episode?.episode
+    ? 'episode'
+    : yearMatch
+      ? 'movie'
+      : /\\b(?:OVA|OAD|SPECIALS?|COMPLETE SERIES|COLLECTION)\\b/i.test(releaseName)
+        ? 'collection'
+        : 'release';
+
+  return {
+    releaseName,
+    title,
+    mediaType,
+    mediaTypeLabel: mediaType === 'episode' ? 'Episode'
+      : mediaType === 'movie' ? 'Movie'
+        : mediaType === 'collection' ? 'Anime collection'
+          : 'Release — review',
+    season: episode?.season ?? null,
+    episode: episode?.episode ?? null,
+    year: yearMatch ? Number(yearMatch[1]) : null,
+    audioLanguages,
+    subtitleLanguages,
+    dualAudioMentioned: /\\bdual[ ._-]?audio\\b/i.test(releaseName),
+    confidence: episode?.title ? 'episode-name'
+      : yearMatch ? 'year-and-title'
+        : title !== 'Needs review' ? 'release-name'
+          : 'unknown'
+  };
+}
+
 export function organizeAnimeMedia(items = []) {
   const groups = new Map();
 
