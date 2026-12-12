@@ -2003,3 +2003,49 @@ test('personal download links attach to the exact episode and movie', async ({ p
     JSON.parse(localStorage.getItem('aniorbit-personal-download-links-v1') || '[]').length
   )).toBe(1);
 });
+
+
+test('Sonarr integration connects to a user-owned instance and displays its library and queue', async ({ page }) => {
+  const requests = [];
+  await page.route('https://sonarr.example.test/api/v3/**', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    requests.push({ path: url.pathname, apiKey: request.headers()['x-api-key'] });
+    let body = {};
+    if (url.pathname.endsWith('/system/status')) body = { appName: 'Sonarr', version: '4.0.12.2823' };
+    else if (url.pathname.endsWith('/series')) body = [{
+      id: 22, title: 'Mock Library Series', year: 2024, status: 'continuing', monitored: true,
+      statistics: { episodeFileCount: 8, episodeCount: 12 }
+    }];
+    else if (url.pathname.endsWith('/queue')) body = { page: 1, pageSize: 50, totalRecords: 1, records: [{
+      id: 701, status: 'Downloading', series: { title: 'Mock Library Series' },
+      episode: { title: 'The Test Episode', seasonNumber: 1, episodeNumber: 2 }
+    }] };
+    else return route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.goto(pagePath + '#/sonarr');
+  await expect(page.getByRole('heading', { name: 'Sonarr' })).toBeVisible();
+  await page.getByLabel('Sonarr server URL').fill('https://sonarr.example.test');
+  await page.getByLabel('Sonarr API key').fill('sonarr-test-api-key');
+  await page.getByRole('button', { name: 'Connect Sonarr' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Series library' })).toBeVisible();
+  await expect(page.locator('.ao-sonarr-series-card').getByRole('heading', { name: 'Mock Library Series' })).toBeVisible();
+  await expect(page.getByText('8 / 12 episodes available')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Download queue' })).toBeVisible();
+  await expect(page.getByText('The Test Episode')).toBeVisible();
+  await expect(page.getByText('Downloading')).toBeVisible();
+  await expect(page.getByText(/Connected to Sonarr v4\.0\.12\.2823/)).toBeVisible();
+
+  expect(requests.length).toBe(3);
+  expect(requests.every(request => request.apiKey === 'sonarr-test-api-key')).toBe(true);
+  await expect.poll(async () => page.evaluate(() => localStorage.getItem('aniorbit-sonarr-url-v1')))
+    .toBe('https://sonarr.example.test');
+  const storedValues = await page.evaluate(() => JSON.stringify(Object.values(localStorage)));
+  expect(storedValues).not.toContain('sonarr-test-api-key');
+  expect(pageErrors).toEqual([]);
+});
