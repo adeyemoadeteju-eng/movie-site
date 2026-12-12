@@ -113,7 +113,19 @@ export function organizeAnimeMedia(items = []) {
     for (const file of item.files || []) {
       if (!isOrganizableMedia(file.name)) continue;
 
-      const classification = classifyAnimeFile(file.name, item.name);
+      const parsed = classifyAnimeFile(file.name, item.name);
+      const context = item.organization && typeof item.organization === 'object'
+        ? item.organization
+        : {};
+      const hasAttachedTitle = Boolean(String(context.title || '').trim());
+      const trustsFileTitle = parsed.confidence === 'filename' || parsed.confidence === 'folder';
+      const classification = {
+        ...parsed,
+        title: hasAttachedTitle && !trustsFileTitle ? String(context.title).trim() : parsed.title,
+        season: parsed.season ?? context.season ?? null,
+        episode: parsed.episode ?? context.episode ?? null,
+        confidence: hasAttachedTitle && !trustsFileTitle ? 'attached' : parsed.confidence
+      };
       const key = classification.title.toLocaleLowerCase();
       if (!groups.has(key)) {
         groups.set(key, { title: classification.title, files: [] });
