@@ -1,4 +1,6 @@
+import { test, expect } from '@playwright/test'
 import { classifyAnimeFile, organizeAnimeMedia } from '../../src/utils/anime-media-organizer.js'
+import { normalizeTorrentSource } from '../../src/utils/webtorrent-handoff.js'
 
 test('recognizes common anime episode filename formats', () => {
   expect(classifyAnimeFile('[SubsPlease] Frieren - 02 (1080p).mkv')).toMatchObject({
@@ -45,7 +47,33 @@ test('groups matching episode files under one anime title and sorts episodes', (
   expect(groups[0].files[0].torrentId).toBe('torrent-frieren')
 })
 
-import { test, expect } from '@playwright/test'
+
+test('validates browser torrent handoff links', () => {
+  const magnet = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sample'
+  const torrentFile = 'https://downloads.example.test/sample.torrent'
+
+  expect(normalizeTorrentSource(magnet)).toBe(magnet)
+  expect(normalizeTorrentSource(torrentFile)).toBe(torrentFile)
+  expect(normalizeTorrentSource('http://downloads.example.test/sample.torrent')).toBe('')
+  expect(normalizeTorrentSource('magnet:?dn=missing-hash')).toBe('')
+})
+
+test('uses attached anime context when the torrent filename has no episode title', () => {
+  const groups = organizeAnimeMedia([{
+    id: 'torrent-context',
+    name: 'random-release-name',
+    organization: { title: 'Frieren', season: 1, episode: 5 },
+    files: [{ index: 0, name: 'episode-file.mkv', size: 1024 }]
+  }])
+
+  expect(groups).toHaveLength(1)
+  expect(groups[0].title).toBe('Frieren')
+  expect(groups[0].files[0]).toMatchObject({
+    season: 1,
+    episode: 5,
+    confidence: 'attached'
+  })
+})
 
 test('WebTorrent route starts, supports WebRTC and restores a saved queue', async ({ page }) => {
   const pageErrors = []
