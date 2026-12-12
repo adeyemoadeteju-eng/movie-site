@@ -108,15 +108,15 @@ export function classifyAnimeFile(fileName, torrentName = '') {
 
 
 const RELEASE_LANGUAGES = [
-  { label: 'English', pattern: /\\b(?:ENG|ENGLISH)\\b/i },
-  { label: 'Italian', pattern: /\\b(?:ITA|ITALIAN)\\b/i },
-  { label: 'Japanese', pattern: /\\b(?:JAP|JPN|JAPANESE)\\b/i },
-  { label: 'French', pattern: /\\b(?:FRE|FRA|FRENCH)\\b/i },
-  { label: 'Spanish', pattern: /\\b(?:SPA|SPANISH)\\b/i },
-  { label: 'German', pattern: /\\b(?:GER|DEU|GERMAN)\\b/i },
-  { label: 'Portuguese', pattern: /\\b(?:POR|PTBR|PORTUGUESE)\\b/i },
-  { label: 'Korean', pattern: /\\b(?:KOR|KOREAN)\\b/i },
-  { label: 'Chinese', pattern: /\\b(?:CHI|CHN|CHINESE)\\b/i }
+  { label: 'English', pattern: /\b(?:ENG|ENGLISH)\b/i },
+  { label: 'Italian', pattern: /\b(?:ITA|ITALIAN)\b/i },
+  { label: 'Japanese', pattern: /\b(?:JAP|JPN|JAPANESE)\b/i },
+  { label: 'French', pattern: /\b(?:FRE|FRA|FRENCH)\b/i },
+  { label: 'Spanish', pattern: /\b(?:SPA|SPANISH)\b/i },
+  { label: 'German', pattern: /\b(?:GER|DEU|GERMAN)\b/i },
+  { label: 'Portuguese', pattern: /\b(?:POR|PTBR|PORTUGUESE)\b/i },
+  { label: 'Korean', pattern: /\b(?:KOR|KOREAN)\b/i },
+  { label: 'Chinese', pattern: /\b(?:CHI|CHN|CHINESE)\b/i }
 ];
 
 function readReleaseLanguages(value) {
@@ -140,7 +140,7 @@ export function classifyTorrentSource(source) {
     releaseName = '';
   }
 
-  releaseName = releaseName.replace(/\\+/g, ' ').replace(/\\s+/g, ' ').trim();
+  releaseName = releaseName.replace(/\+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!releaseName) {
     return {
       releaseName: 'Torrent name unavailable',
@@ -158,15 +158,15 @@ export function classifyTorrentSource(source) {
   }
 
   const episode = parseEpisodeToken(releaseName);
-  const yearMatch = /\\b(19\\d{2}|20\\d{2})\\b/.exec(releaseName);
-  const qualityMatch = /\\b(?:2160p|1440p|1080p|720p|480p|360p|4k|8k|x264|x265|h264|h265|hevc|av1|10bit|8bit|bluray|blu[ .-]?ray|web[ .-]?dl|webrip|hdtv)\\b/i.exec(releaseName);
+  const yearMatch = /\b(19\d{2}|20\d{2})\b/.exec(releaseName);
+  const qualityMatch = /\b(?:2160p|1440p|1080p|720p|480p|360p|4k|8k|x264|x265|h264|h265|hevc|av1|10bit|8bit|bluray|blu[ .-]?ray|web[ .-]?dl|webrip|hdtv)\b/i.exec(releaseName);
   const cutPoints = [yearMatch?.index, qualityMatch?.index].filter(value => Number.isInteger(value));
   const titleSource = episode?.title || (cutPoints.length
     ? releaseName.slice(0, Math.min(...cutPoints))
     : releaseName);
   const title = cleanTitle(titleSource) || 'Needs review';
 
-  const subtitleMarker = /\\b(?:SUBS?|SUBTITLES?)\\b/i.exec(releaseName);
+  const subtitleMarker = /\b(?:SUBS?|SUBTITLES?)\b/i.exec(releaseName);
   const audioText = subtitleMarker ? releaseName.slice(0, subtitleMarker.index) : releaseName;
   const subtitleText = subtitleMarker ? releaseName.slice(subtitleMarker.index) : '';
   const audioLanguages = readReleaseLanguages(audioText);
@@ -175,7 +175,7 @@ export function classifyTorrentSource(source) {
     ? 'episode'
     : yearMatch
       ? 'movie'
-      : /\\b(?:OVA|OAD|SPECIALS?|COMPLETE SERIES|COLLECTION)\\b/i.test(releaseName)
+      : /\b(?:OVA|OAD|SPECIALS?|COMPLETE SERIES|COLLECTION)\b/i.test(releaseName)
         ? 'collection'
         : 'release';
 
@@ -192,7 +192,7 @@ export function classifyTorrentSource(source) {
     year: yearMatch ? Number(yearMatch[1]) : null,
     audioLanguages,
     subtitleLanguages,
-    dualAudioMentioned: /\\bdual[ ._-]?audio\\b/i.test(releaseName),
+    dualAudioMentioned: /\bdual[ ._-]?audio\b/i.test(releaseName),
     confidence: episode?.title ? 'episode-name'
       : yearMatch ? 'year-and-title'
         : title !== 'Needs review' ? 'release-name'
