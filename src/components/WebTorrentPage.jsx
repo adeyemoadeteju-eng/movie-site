@@ -226,7 +226,7 @@ export default function WebTorrentPage({ Header, Footer }) {
     else torrent.once('ready', updateFiles);
   };
 
-  const bootEngine = useCallback(async () => {
+  const bootEngine = useCallback(async (isCancelled = () => false) => {
     if (!WebTorrent.WEBRTC_SUPPORT) {
       throw new Error('This browser does not expose WebRTC. Use an up-to-date browser over HTTPS.');
     }
@@ -261,6 +261,10 @@ export default function WebTorrentPage({ Header, Footer }) {
         scope: basePath.pathname
       });
       await waitForActiveWorker(registration);
+      if (isCancelled()) {
+        if (!client.destroyed) client.destroy();
+        return;
+      }
       streamServer = client.createServer({ controller: registration });
       serverRef.current = streamServer;
       setServerReady(true);
@@ -327,7 +331,7 @@ export default function WebTorrentPage({ Header, Footer }) {
         if (!WebTorrent.WEBRTC_SUPPORT) {
           throw new Error('WebRTC is not available in this browser.');
         }
-        await bootEngine();
+        await bootEngine(() => cancelled);
       } catch (error) {
         if (!cancelled) {
           setEngineReady(false);
