@@ -11,7 +11,7 @@ import {
 } from '../utils/torrent-library.js';
 import { isSupabaseConfigured, supabase, supabasePublishableKey, supabaseUrl } from '../lib/supabase.js';
 
-const TORRENT_API = String(import.meta.env.VITE_TORRENT_SERVICE_URL || 'https://torrent.onrender.com').replace(/\/+$/, '');
+const TORRENT_API = String(import.meta.env.VITE_TORRENT_SERVICE_URL || 'https://torrent-ntdm.onrender.com').replace(/\/+$/, '');
 
 function formatBytes(value) {
   const bytes = Number(value) || 0;
