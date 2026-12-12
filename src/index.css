@@ -2746,3 +2746,23 @@ body{background:#101113}
  .ao-anime-torrent-link .ao-watch{width:100%;text-align:center}
  .ao-anime-torrent-remove{align-self:flex-end}
 }
+
+
+/* Smart bulk torrent import preview */
+.ao-webtorrent-import-preview{margin:12px 0 4px;border:1px solid #2c2e36;background:#0c0d10}
+.ao-webtorrent-import-preview-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-bottom:1px solid #292b30;background:#15161a}
+.ao-webtorrent-import-preview-head b{color:#e8e8ed;font-size:10px;font-weight:650}
+.ao-webtorrent-import-preview-head span{color:#9295a0;font-size:9px}
+.ao-webtorrent-import-preview-list{display:flex;flex-direction:column}
+.ao-webtorrent-import-preview-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-bottom:1px solid #22242a}
+.ao-webtorrent-import-preview-item:last-child{border-bottom:0}
+.ao-webtorrent-import-preview-copy{display:flex;min-width:0;flex:1;flex-direction:column;gap:4px}
+.ao-webtorrent-import-preview-copy b{overflow:hidden;color:#e6e6eb;font-size:10px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
+.ao-webtorrent-import-preview-copy span{color:#aaa;font-size:9px}
+.ao-webtorrent-import-preview-copy small{color:#777f89;font-size:8px;line-height:1.5}
+.ao-webtorrent-import-kind{flex:none;padding:5px 7px;border:1px solid #373943;color:#a7a9b2;font-size:8px;letter-spacing:.7px}
+.ao-webtorrent-import-kind.is-episode{border-color:#4d476f;color:#bbb2f0}
+.ao-webtorrent-import-kind.is-movie{border-color:#6c5941;color:#d9bb91}
+.ao-webtorrent-import-kind.is-collection{border-color:#45624d;color:#a8cfb1}
+.ao-webtorrent-import-more{margin:0;padding:9px 12px;color:#9295a0;font-size:9px}
+@media(max-width:700px){.ao-webtorrent-import-preview-item{align-items:flex-start}.ao-webtorrent-import-kind{margin-top:2px}}
