@@ -85,7 +85,7 @@ test('parses magnets pasted back-to-back with no spaces or line breaks', () => {
   expect(parseTorrentBatch(first + '\n' + first + '\n' + third)).toEqual([first, third]);
 });
 
-test('validates magnet library validation', () => {
+test('validates accepted magnet links', () => {
   const magnet = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sample'
 
   expect(normalizeTorrentSource(magnet)).toBe(magnet)
@@ -161,7 +161,7 @@ test('episode Download selects the imported English torrent for that title and e
   await expect(page).toHaveURL(/#\/downloads\?autodownload=/);
 
   const queued = await page.evaluate(() => {
-    const entries = JSON.parse(localStorage.getItem('aniorbit-webtorrent-queue-v1') || '[]');
+    const entries = JSON.parse(localStorage.getItem('aniorbit-torrent-library-v1') || '[]');
     return entries.find(item => item.id === 'library-sample-episode');
   });
   expect(queued?.organization).toMatchObject({
