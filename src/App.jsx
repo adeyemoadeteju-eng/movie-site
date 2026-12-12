@@ -15,6 +15,7 @@ const StatsDashboard=React.lazy(()=>import('./components/StatsDashboard.jsx'));
 const SharedListsPage=React.lazy(()=>import('./components/SharedListsPage.jsx'));
 const TvShowsPage=React.lazy(()=>import('./components/TvShowsPage.jsx'));
 const SonarrPage=React.lazy(()=>import('./components/SonarrPage.jsx'));
+const RadarrPage=React.lazy(()=>import('./components/RadarrPage.jsx'));
 
 const API=(import.meta.env.VITE_KUHI_API_URL||import.meta.env.VITE_ANIME_API_URL||'https://anime-api-jqpp.onrender.com').replace(/\/+$/,'');
 function isTVBrowser(){
