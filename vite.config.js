@@ -1,14 +1,11 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
-import { fileURLToPath } from 'node:url'
 
-// Netlify publishes the Vite output at the domain root, even for deploy previews.
-// GitHub Pages is hosted under /movie-site/, so give that path only to GitHub Actions
-// builds that are not running inside Netlify.
-const isGitHubPagesBuild = process.env.GITHUB_ACTIONS === 'true'
-  && process.env.NETLIFY !== 'true'
-
+// WebTorrent 2.x ships browser replacements for Node-only transports and stores.
+// Force its filesystem chunk store to the browser File System Access implementation.
+// Without this, Vite can pull in fs-chunk-store and evaluate a Node-only class whose
+// base "fs" export is unavailable in the browser (Class extends value undefined).
 export default defineConfig({
   plugins: [
     react(),
@@ -18,11 +15,13 @@ export default defineConfig({
     }),
   ],
   resolve: {
+    mainFields: ['browser', 'module', 'jsnext:main', 'jsnext'],
     alias: {
       events: 'events/',
-      'bittorrent-dht': fileURLToPath(new URL('./src/shims/bittorrent-dht.js', import.meta.url)),
+      'fs-chunk-store': 'fsa-chunk-store',
     },
   },
-  // Keep output syntax conservative for the built-in browsers on older Smart TVs.
-  build: { target: 'es2015' },
+  build: {
+    target: 'es2015',
+  },
 })
