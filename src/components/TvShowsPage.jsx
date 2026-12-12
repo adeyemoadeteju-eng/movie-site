@@ -1,11 +1,10 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Link,useNavigate,useParams,useSearchParams} from 'react-router-dom';
-import { queueTorrentSource } from '../utils/webtorrent-handoff.js';
+import { findTorrentForMedia, queueTorrentSource } from '../utils/torrent-library.js';
 
 const SHOWS_KEY='aniorbit-owned-tv-shows-v1';
 const MOVIES_KEY='aniorbit-owned-tv-movies-v1';
 const SETTINGS_KEY='aniorbit-tv-settings-v1';
-const DOWNLOADS_KEY='aniorbit-personal-download-links-v1';
 const IMAGE_ROOT='https://image.tmdb.org/t/p/';
 
 function readShows(){
@@ -18,30 +17,6 @@ function readMovies(){
  try{
   const saved=JSON.parse(localStorage.getItem(MOVIES_KEY)||'[]');
   return Array.isArray(saved)?saved.filter(movie=>movie&&Number.isSafeInteger(Number(movie.tmdbId))&&Number(movie.tmdbId)>0).map(movie=>({...movie,tmdbId:String(movie.tmdbId)})):[];
- }catch{return [];}
-}
-function allowedDownloadUrl(value){
- const raw=String(value||'').trim();
- if(/^magnet:/i.test(raw)){
-  try{
-   const url=new URL(raw);
-   return url.protocol==='magnet:'&&url.searchParams.getAll('xt').some(hash=>/^urn:btih:[a-z0-9]{20,}|^urn:btmh:/i.test(hash))?raw:'';
-  }catch{return '';}
- }
- try{
-  const url=new URL(raw);
-  return url.protocol==='https:'?url.href:'';
- }catch{return '';}
-}
-function readDownloadLinks(){
- try{
-  const saved=JSON.parse(localStorage.getItem(DOWNLOADS_KEY)||'[]');
-  if(!Array.isArray(saved))return [];
-  return saved.filter(link=>
-   link&&['tv','movie'].includes(link.kind)&&Number.isSafeInteger(Number(link.tmdbId))&&Number(link.tmdbId)>0&&
-   (link.kind==='movie'||(Number.isSafeInteger(Number(link.season))&&Number(link.season)>0&&Number.isSafeInteger(Number(link.episode))&&Number(link.episode)>0))&&
-   allowedDownloadUrl(link.url)
-  ).map(link=>({...link,tmdbId:String(link.tmdbId),url:allowedDownloadUrl(link.url)}));
  }catch{return [];}
 }
 function readSettings(){
@@ -123,13 +98,8 @@ export default function TvShowsPage({Header,Footer}){
  const [searchParams,setSearchParams]=useSearchParams();
  const [shows,setShows]=useState(readShows);
  const [movies,setMovies]=useState(readMovies);
- const [downloadLinks,setDownloadLinks]=useState(readDownloadLinks);
- const [downloadFormOpen,setDownloadFormOpen]=useState(false);
- const [downloadUrl,setDownloadUrl]=useState('');
- const [downloadLabel,setDownloadLabel]=useState('');
- const [downloadQuality,setDownloadQuality]=useState('Original');
- const [downloadError,setDownloadError]=useState('');
  const [downloadStatus,setDownloadStatus]=useState('');
+ const [downloadError,setDownloadError]=useState('');
  const [settings,setSettings]=useState(readSettings);
  const [settingsDraft,setSettingsDraft]=useState(readSettings);
  const [settingsOpen,setSettingsOpen]=useState(false);
@@ -177,8 +147,6 @@ export default function TvShowsPage({Header,Footer}){
  const isMoviePlaying=searchParams.get('play')==='1';
  const savedShow=useMemo(()=>shows.find(show=>show.tmdbId===String(id||''))||null,[shows,id]);
  const savedMovie=useMemo(()=>movies.find(movie=>movie.tmdbId===String(movieId||''))||null,[movies,movieId]);
- const movieDownloadLinks=useMemo(()=>downloadLinks.filter(link=>link.kind==='movie'&&link.tmdbId===String(movieId||'')),[downloadLinks,movieId]);
- const tvDownloadLinks=useMemo(()=>downloadLinks.filter(link=>link.kind==='tv'&&link.tmdbId===String(id||'')&&Number(link.season)===seasonNumber&&Number(link.episode)===episodeNumber),[downloadLinks,id,seasonNumber,episodeNumber]);
  const movieEmbedUrl=useMemo(()=>buildMoviePlayerUrl(movieDetail,settings.movieProvider,Number(savedMovie?.progressSeconds)||0),[movieDetail?.id,settings.movieProvider,savedMovie?.progressSeconds]);
  const featuredPool=trending.length?trending:popular;
  const featured=featuredPool.length?featuredPool[featuredIndex%featuredPool.length]:null;
@@ -190,7 +158,6 @@ export default function TvShowsPage({Header,Footer}){
 
  useEffect(()=>{try{localStorage.setItem(SHOWS_KEY,JSON.stringify(shows));}catch{}},[shows]);
  useEffect(()=>{try{localStorage.setItem(MOVIES_KEY,JSON.stringify(movies));}catch{}},[movies]);
- useEffect(()=>{try{localStorage.setItem(DOWNLOADS_KEY,JSON.stringify(downloadLinks));}catch{}},[downloadLinks]);
  useEffect(()=>{try{localStorage.setItem(SETTINGS_KEY,JSON.stringify(settings));}catch{}},[settings]);
  useEffect(()=>{window.scrollTo({top:0,behavior:reducedMotion()?'auto':'smooth'});},[id,movieId]);
  useEffect(()=>{
@@ -376,50 +343,47 @@ useEffect(()=>{
   return()=>{active=false;controller.abort();};
  },[selectedGenre]);
 
- const addDownloadLink=event=>{
-  event.preventDefault();
-  const url=allowedDownloadUrl(downloadUrl);
-  if(!url){setDownloadError('Use a magnet link with a BitTorrent info hash, or a secure HTTPS download URL.');setDownloadStatus('');return;}
-  const target=isMovieDetail&&movieDetail
-   ?{kind:'movie',tmdbId:String(movieDetail.id),title:movieName(movieDetail)}
-   :isDetail&&detail
-    ?{kind:'tv',tmdbId:String(detail.id),title:detail.name||detail.original_name||'Untitled show',season:seasonNumber,episode:episodeNumber}
-    :null;
-  if(!target){setDownloadError('Open a movie or select an episode before adding a download link.');return;}
-  const label=downloadLabel.trim()||(url.startsWith('magnet:')?'Personal torrent':'Direct download');
-  const entry={id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),...target,label,quality:downloadQuality,url,createdAt:Date.now()};
-  setDownloadLinks(previous=>[entry,...previous.filter(link=>!(link.kind===entry.kind&&link.tmdbId===entry.tmdbId&&link.season===entry.season&&link.episode===entry.episode&&link.url===entry.url))]);
-  setDownloadUrl('');setDownloadLabel('');setDownloadQuality('Original');setDownloadError('');setDownloadFormOpen(false);
-  setDownloadStatus('Download link saved for '+(target.kind==='movie'?target.title:'S'+target.season+' E'+target.episode)+'.');
+ const downloadFromLibrary=(kind)=>{
+  const media=kind==='movie'?movieDetail:detail;
+  if(!media){setDownloadError('Open the title details first.');return;}
+  const name=kind==='movie'?movieName(media):showName(media);
+  const result=findTorrentForMedia({
+   titles:[name],
+   episode:kind==='movie'?null:episodeNumber,
+   mediaType:kind==='movie'?'movie':'episode',
+   requireEnglish:true
+  });
+  if(result.status!=='match'){
+   setDownloadError(result.status==='no-english'
+    ?'A matching title is saved, but no imported release is tagged English.'
+    :result.status==='wrong-episode'
+     ?'There is no imported release matching this episode.'
+     :'No matching release is in your imported Downloads catalogue yet.');
+   setDownloadStatus('');
+   return;
+  }
+  const queued=queueTorrentSource(result.item.source,result.item.name||result.parsed.releaseName,{
+   ...(result.organization||{}),
+   title:name,
+   animeId:(kind==='movie'?'movie:':'tv:')+String(kind==='movie'?movieId:id),
+   episode:kind==='movie'?null:episodeNumber,
+   mediaType:kind==='movie'?'movie':'episode',
+   languageHints:result.organization?.languageHints||result.parsed.audioLanguages||[]
+  });
+  if(!queued.ok){setDownloadError(queued.reason||'The release could not be queued.');return;}
+  setDownloadError('');
+  setDownloadStatus('Matched '+(result.parsed.releaseName||result.item.name)+'. Opening Downloads…');
+  navigate('/downloads?autodownload='+encodeURIComponent(queued.entry.id));
  };
- const removeDownloadLink=downloadId=>setDownloadLinks(previous=>previous.filter(link=>link.id!==downloadId));
- const downloadPanel=(kind,links,heading,description)=>(
+ const downloadPanel=(kind,heading,description)=>(
   <section className="ao-tv-download-panel" aria-label={heading}>
    <div className="ao-tv-download-heading">
-    <div><span className="ao-tv-eyebrow">PERSONAL DOWNLOADS</span><h3>{heading}</h3><p>{description}</p></div>
-    <button type="button" className="ao-tv-action-quiet" aria-expanded={downloadFormOpen} onClick={()=>{setDownloadFormOpen(value=>!value);setDownloadError('');setDownloadStatus('');}}>{downloadFormOpen?'Cancel':'＋ Add link'}</button>
+    <div><span className="ao-tv-eyebrow">YOUR IMPORTED LIBRARY</span><h3>{heading}</h3><p>{description}</p></div>
+    <button type="button" className="ao-tv-action-primary" onClick={()=>downloadFromLibrary(kind)}>Download from library</button>
    </div>
-   {downloadFormOpen&&<form className="ao-tv-download-form" onSubmit={addDownloadLink}>
-    <label>Magnet link or HTTPS download URL<input aria-label="Download link URL" type="text" inputMode="url" autoComplete="url" spellCheck="false" placeholder="magnet:?xt=urn:btih:… or https://…" value={downloadUrl} onChange={event=>setDownloadUrl(event.target.value)} required/></label>
-    <label>File name / label<input aria-label="Download link name" type="text" maxLength={90} placeholder="e.g. Episode 2 · 1080p" value={downloadLabel} onChange={event=>setDownloadLabel(event.target.value)}/></label>
-    <label>Quality<select aria-label="Download quality" value={downloadQuality} onChange={event=>setDownloadQuality(event.target.value)}><option>Original</option><option>2160p / 4K</option><option>1080p</option><option>720p</option><option>480p</option><option>Other</option></select></label>
-    <div className="ao-tv-download-form-actions"><button type="submit" className="ao-tv-action-primary">Save download link</button><button type="button" className="ao-tv-action-quiet" onClick={()=>{setDownloadFormOpen(false);setDownloadError('');}}>Cancel</button></div>
-   </form>}
    {downloadError&&<p className="ao-tv-download-message is-error" role="alert">{downloadError}</p>}
    {downloadStatus&&<p className="ao-tv-download-message" role="status">{downloadStatus}</p>}
-   {links.length?<div className="ao-tv-download-list">{links.map(link=><article className="ao-tv-download-item" key={link.id}>
-    <div className="ao-tv-download-item-copy"><b>{link.label}</b><small>{link.quality} · {link.url.startsWith('magnet:')?'BitTorrent magnet':'HTTPS link'}</small></div>
-    {/^(?:magnet:)/i.test(link.url)||/\.torrent(?:$|[?#])/i.test(link.url)?<button type="button" className="ao-tv-action-primary ao-tv-download-open" onClick={()=>{
-     const context=kind==='movie'
-      ?{title:movieName(movieDetail),animeId:'movie:'+String(movieId),season:null,episode:null}
-      :{title:showName(detail),animeId:'tv:'+String(id),season:link.season,episode:link.episode};
-     const result=queueTorrentSource(link.url,link.label,context);
-     if(result.ok)navigate('/webtorrent');
-     else setDownloadError(result.reason||'Could not add this link to AniOrbit.');
-    }}>Download in AniOrbit</button>:<a className="ao-tv-action-primary ao-tv-download-open" href={link.url} target="_blank" rel="noopener noreferrer">Download file</a>}
-    <button type="button" className="ao-tv-action-quiet ao-tv-download-remove" aria-label={'Remove download link '+link.label} onClick={()=>removeDownloadLink(link.id)}>Remove</button>
-   </article>)}</div>:<p className="ao-tv-download-empty">No download links saved for this {kind==='movie'?'movie':'episode'} yet.</p>}
-   <p className="ao-tv-download-footnote">Links are saved only in this browser. Add downloads only for files you own or are authorized to access. Magnet links and HTTPS .torrent files can be sent to AniOrbit's built-in browser queue; other HTTPS links open directly.</p>
+   <p className="ao-tv-download-footnote">Paste magnets once in Downloads. AniOrbit matches the title and selected episode, preferring releases tagged English.</p>
   </section>
  );
  const scrollToCatalogue=()=>{if(catalogueRef.current)catalogueRef.current.scrollIntoView({behavior:reducedMotion()?'auto':'smooth',block:'start'});};
