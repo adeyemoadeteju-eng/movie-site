@@ -1,5 +1,6 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
-import {Link,useParams,useSearchParams} from 'react-router-dom';
+import {Link,useNavigate,useParams,useSearchParams} from 'react-router-dom';
+import { queueTorrentSource } from '../utils/webtorrent-handoff.js';
 
 const SHOWS_KEY='aniorbit-owned-tv-shows-v1';
 const MOVIES_KEY='aniorbit-owned-tv-movies-v1';
@@ -118,6 +119,7 @@ function MovieCard({movie}){
 
 export default function TvShowsPage({Header,Footer}){
  const {id,movieId}=useParams();
+ const navigate=useNavigate();
  const [searchParams,setSearchParams]=useSearchParams();
  const [shows,setShows]=useState(readShows);
  const [movies,setMovies]=useState(readMovies);
@@ -407,7 +409,14 @@ useEffect(()=>{
    {downloadStatus&&<p className="ao-tv-download-message" role="status">{downloadStatus}</p>}
    {links.length?<div className="ao-tv-download-list">{links.map(link=><article className="ao-tv-download-item" key={link.id}>
     <div className="ao-tv-download-item-copy"><b>{link.label}</b><small>{link.quality} · {link.url.startsWith('magnet:')?'BitTorrent magnet':'HTTPS link'}</small></div>
-    <a className="ao-tv-action-primary ao-tv-download-open" href={link.url} target={link.url.startsWith('magnet:')?undefined:'_blank'} rel="noopener noreferrer">{link.url.startsWith('magnet:')?'Open in torrent app':/\.torrent(?:$|[?#])/i.test(link.url)?'Open .torrent file':'Download file'}</a>
+    {/^(?:magnet:)/i.test(link.url)||/\.torrent(?:$|[?#])/i.test(link.url)?<button type="button" className="ao-tv-action-primary ao-tv-download-open" onClick={()=>{
+     const context=kind==='movie'
+      ?{title:movieName(movieDetail),animeId:'movie:'+String(movieId),season:null,episode:null}
+      :{title:showName(detail),animeId:'tv:'+String(id),season:link.season,episode:link.episode};
+     const result=queueTorrentSource(link.url,link.label,context);
+     if(result.ok)navigate('/webtorrent');
+     else setDownloadError(result.reason||'Could not add this link to AniOrbit.');
+    }}>Download in AniOrbit</button>:<a className="ao-tv-action-primary ao-tv-download-open" href={link.url} target="_blank" rel="noopener noreferrer">Download file</a>}
     <button type="button" className="ao-tv-action-quiet ao-tv-download-remove" aria-label={'Remove download link '+link.label} onClick={()=>removeDownloadLink(link.id)}>Remove</button>
    </article>)}</div>:<p className="ao-tv-download-empty">No download links saved for this {kind==='movie'?'movie':'episode'} yet.</p>}
    <p className="ao-tv-download-footnote">Links are saved only in this browser. Add downloads only for files you own or are authorized to access. Magnet links open your installed torrent app; HTTPS links open the supplied file or torrent.</p>
