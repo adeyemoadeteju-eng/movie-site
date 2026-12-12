@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
   FiActivity, FiBarChart2, FiBookmark, FiCalendar,
-  FiCompass, FiSearch, FiServer, FiShare2, FiTv, FiUsers
+  FiCompass, FiFilm, FiSearch, FiServer, FiShare2, FiTv, FiUsers
 } from 'react-icons/fi';
 import AuthControl from './AuthControl.jsx';
 import NotificationBell from './NotificationBell.jsx';
@@ -60,6 +60,7 @@ export default function NavigationShell({ onSearch, onSettings, showSearch = tru
 
           <SidebarGroup label="Integrations">
             <SidebarLink to="/sonarr" icon={FiServer}>Sonarr</SidebarLink>
+            <SidebarLink to="/radarr" icon={FiFilm}>Radarr</SidebarLink>
           </SidebarGroup>
 
           <SidebarGroup label="Community">
