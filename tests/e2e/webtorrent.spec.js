@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { classifyAnimeFile, organizeAnimeMedia } from '../../src/utils/anime-media-organizer.js'
+import { classifyAnimeFile, classifyTorrentSource, organizeAnimeMedia } from '../../src/utils/anime-media-organizer.js'
 import { normalizeTorrentSource } from '../../src/utils/webtorrent-handoff.js'
 
 test('recognizes common anime episode filename formats', () => {
@@ -26,6 +26,33 @@ test('recognizes common anime episode filename formats', () => {
     episode: 9
   })
 })
+
+test('classifies bulk magnet display names into title, movie, episode and language hints', () => {
+  const movie = classifyTorrentSource('magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Suicide+Squad+-+Un+inferno+da+scontare+%282018%29+1080p+H264+ITA+AAC+DTS+5.1+ENG+AAC+5.1+SUB+ITA+ENG');
+  expect(movie).toMatchObject({
+    title: 'Suicide Squad - Un inferno da scontare',
+    mediaType: 'movie',
+    year: 2018,
+    audioLanguages: ['English', 'Italian'],
+    subtitleLanguages: ['English', 'Italian']
+  });
+
+  const episode = classifyTorrentSource('magnet:?xt=urn:btih:1123456789abcdef0123456789abcdef01234567&dn=BLEACH.Thousand.Year.Blood.War.S17E48.THE.END.TWO.WORLD.1080p.DSNP.WEB-DL.ENG.ITA.JAP.H264');
+  expect(episode).toMatchObject({
+    title: 'BLEACH Thousand Year Blood War',
+    mediaType: 'episode',
+    season: 17,
+    episode: 48,
+    audioLanguages: ['English', 'Italian', 'Japanese']
+  });
+
+  const collection = classifyTorrentSource('magnet:?xt=urn:btih:2123456789abcdef0123456789abcdef01234567&dn=%5BDB%5D+Durarara%21%21x2+Shou+%2B+OVA+%5BDual+Audio+10bit+BD1080p%5D%5BHEVC-x265%5D');
+  expect(collection).toMatchObject({
+    title: 'Durarara!!x2 Shou + OVA',
+    mediaType: 'collection',
+    dualAudioMentioned: true
+  });
+});
 
 test('groups matching episode files under one anime title and sorts episodes', () => {
   const groups = organizeAnimeMedia([
