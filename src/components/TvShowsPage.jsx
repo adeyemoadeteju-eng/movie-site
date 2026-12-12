@@ -419,7 +419,7 @@ useEffect(()=>{
     }}>Download in AniOrbit</button>:<a className="ao-tv-action-primary ao-tv-download-open" href={link.url} target="_blank" rel="noopener noreferrer">Download file</a>}
     <button type="button" className="ao-tv-action-quiet ao-tv-download-remove" aria-label={'Remove download link '+link.label} onClick={()=>removeDownloadLink(link.id)}>Remove</button>
    </article>)}</div>:<p className="ao-tv-download-empty">No download links saved for this {kind==='movie'?'movie':'episode'} yet.</p>}
-   <p className="ao-tv-download-footnote">Links are saved only in this browser. Add downloads only for files you own or are authorized to access. Magnet links open your installed torrent app; HTTPS links open the supplied file or torrent.</p>
+   <p className="ao-tv-download-footnote">Links are saved only in this browser. Add downloads only for files you own or are authorized to access. Magnet links and HTTPS .torrent files can be sent to AniOrbit's built-in browser queue; other HTTPS links open directly.</p>
   </section>
  );
  const scrollToCatalogue=()=>{if(catalogueRef.current)catalogueRef.current.scrollIntoView({behavior:reducedMotion()?'auto':'smooth',block:'start'});};
