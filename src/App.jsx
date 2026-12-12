@@ -762,7 +762,7 @@ function Details(){
   const result=findTorrentForMedia({
    titles:names,
    episode:episodeNumber,
-   mediaType:episodeNumber?'episode':'collection',
+   mediaType:episodeNumber?'episode':String(anime?.format||'').toUpperCase()==='MOVIE'?'movie':'collection',
    requireEnglish:true
   });
   if(result.status!=='match'){
