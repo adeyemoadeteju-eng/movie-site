@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import WebTorrent from 'webtorrent';
 import { classifyTorrentSource, organizeAnimeMedia } from '../utils/anime-media-organizer.js';
+import { parseTorrentBatch } from '../utils/webtorrent-handoff.js';
 
 const STORAGE_KEY = 'aniorbit-webtorrent-queue-v1';
 const WEBRTC_TRACKERS = [
@@ -90,42 +91,7 @@ const sourceIdentity = source => {
     return source;
   }
 };
-const parseInputs = value => {
-  // Accept one link per line, or multiple links pasted with spaces between them.
-  const candidates = String(value || '').match(/magnet:\?[^\s"'<>]+|https?:\/\/[^\s"'<>]+/gi) || [];
-  const found = new Map();
-
-  for (const candidate of candidates) {
-    const line = candidate.replace(/[;,]+$/g, '').trim();
-    if (/^magnet:\?/i.test(line)) {
-      try {
-        const url = new URL(line);
-        const topics = url.searchParams.getAll('xt');
-        const hasValidTopic = topics.some(topic =>
-          /^urn:btih:(?:[a-f0-9]{40}|[a-z2-7]{32})$/i.test(topic) ||
-          /^urn:btmh:/i.test(topic)
-        );
-        if (!hasValidTopic) continue;
-        found.set(sourceIdentity(line), line);
-      } catch {
-        // Ignore malformed magnet URIs.
-      }
-      continue;
-    }
-
-    try {
-      const url = new URL(line);
-      if ((url.protocol === 'https:' || url.protocol === 'http:') &&
-          /\.torrent$/i.test(url.pathname)) {
-        found.set(sourceIdentity(line), line);
-      }
-    } catch {
-      // Ignore anything that is not a magnet URI or direct .torrent URL.
-    }
-  }
-
-  return [...found.values()];
-};
+const parseInputs = parseTorrentBatch;
 const isMediaFile = name => /\.(mp4|m4v|webm|ogv|ogg|mp3|m4a|aac|wav|flac|mov|mkv|avi)$/i.test(name);
 const safeFileName = name => String(name || 'download').split(/[\\/]/).pop() || 'download';
 
