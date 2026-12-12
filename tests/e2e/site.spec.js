@@ -1980,14 +1980,30 @@ test('personal download links attach to the exact episode and movie', async ({ p
   await page.getByLabel('Download link name').fill('Pilot · 1080p torrent');
   await page.getByLabel('Download quality').selectOption('1080p');
   await page.getByRole('button', { name: 'Save download link' }).click();
-  const episodeDownload = page.getByRole('link', { name: 'Open in torrent app' });
-  await expect(episodeDownload).toHaveAttribute('href', episodeMagnet);
+  const episodeDownload = page.getByRole('button', { name: 'Download in AniOrbit' });
+  await expect(episodeDownload).toBeVisible();
   await expect(page.getByText('Links attached to S1 E1 · Pilot.')).toBeVisible();
 
-  await page.getByLabel('Episode').selectOption('2');
+  const episodeSelect = page.locator('.ao-tv-episode-toolbar label:nth-child(2) select');
+  await episodeSelect.selectOption('2');
   await expect(page.getByText('No download links saved for this episode yet.')).toBeVisible();
-  await page.getByLabel('Episode').selectOption('1');
-  await expect(page.getByRole('link', { name: 'Open in torrent app' })).toHaveAttribute('href', episodeMagnet);
+  await episodeSelect.selectOption('1');
+  await episodeDownload.click();
+
+  const queuedEpisode = await page.evaluate(() => {
+    const items = JSON.parse(localStorage.getItem('aniorbit-webtorrent-queue-v1') || '[]');
+    return items.find(item => item.source.includes('0123456789abcdef0123456789abcdef01234567'));
+  });
+  expect(queuedEpisode?.organization).toMatchObject({
+    title: 'Download Test Series',
+    season: 1,
+    episode: 1
+  });
+  await expect(page).toHaveURL(/#\/webtorrent$/);
+
+  await page.goto(pagePath + '#/tv/1399');
+  await expect(page.getByRole('heading', { name: 'Download Test Series' })).toBeVisible();
+  await page.locator('.ao-tv-episode-toolbar label:nth-child(2) select').selectOption('1');
   await page.getByRole('button', { name: 'Remove download link Pilot · 1080p torrent' }).click();
   await expect(page.getByText('No download links saved for this episode yet.')).toBeVisible();
 
@@ -1998,10 +2014,14 @@ test('personal download links attach to the exact episode and movie', async ({ p
   await page.getByLabel('Download link URL').fill(movieTorrent);
   await page.getByLabel('Download link name').fill('My movie torrent file');
   await page.getByRole('button', { name: 'Save download link' }).click();
-  await expect(page.getByRole('link', { name: 'Open .torrent file' })).toHaveAttribute('href', movieTorrent);
-  await expect.poll(async () => page.evaluate(() =>
-    JSON.parse(localStorage.getItem('aniorbit-personal-download-links-v1') || '[]').length
-  )).toBe(1);
+  const movieDownload = page.getByRole('button', { name: 'Download in AniOrbit' });
+  await expect(movieDownload).toBeVisible();
+  await movieDownload.click();
+  const queuedMovie = await page.evaluate(() => {
+    const items = JSON.parse(localStorage.getItem('aniorbit-webtorrent-queue-v1') || '[]');
+    return items.find(item => item.organization?.title === 'Download Test Movie');
+  });
+  expect(queuedMovie?.source).toBe(movieTorrent);
 });
 
 
