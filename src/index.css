@@ -2708,3 +2708,41 @@ body{background:#101113}
   .ao-webtorrent-anime-episode-actions{width:100%}
   .ao-webtorrent-anime-episode-actions button{flex:1}
 }
+
+/* Anime episode downloads linked to the built-in AniOrbit torrent queue */
+.ao-anime-torrent-links{margin-top:28px;padding:20px;border:1px solid #292b30;background:#101113}
+.ao-anime-torrent-heading{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:16px}
+.ao-anime-torrent-heading h2,.ao-anime-watch-downloads h2{margin:5px 0;color:#eee;font-size:20px;font-weight:650}
+.ao-anime-torrent-heading p{margin:6px 0 0;color:#888;font-size:10px;line-height:1.6}
+.ao-anime-torrent-form{display:grid;grid-template-columns:150px minmax(220px,1fr) minmax(150px,.5fr);gap:12px;align-items:end;margin:15px 0;padding:14px;border:1px solid #2b2d34;background:#15161a}
+.ao-anime-torrent-form label{display:flex;min-width:0;flex-direction:column;gap:6px;color:#aaa;font-size:9px}
+.ao-anime-torrent-form input{width:100%;min-width:0;height:36px;padding:0 10px;border:1px solid #393b43;outline:0;background:#090a0c;color:#eee;font-size:10px}
+.ao-anime-torrent-form input:focus{border-color:#8c82c9}
+.ao-anime-torrent-form button{grid-column:1/-1;justify-self:start;min-height:34px;padding:0 14px;border:0;background:#dedee6;color:#151518;font-size:10px;font-weight:700;cursor:pointer}
+.ao-anime-torrent-message{margin:10px 0;color:#9ac9a7;font-size:10px}
+.ao-anime-torrent-message.is-error{color:#e39a9a}
+.ao-anime-torrent-group{margin-top:12px;border:1px solid #292b30;background:#0b0c0f}
+.ao-anime-torrent-group-title{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 13px;border-bottom:1px solid #292b30;background:#15151a}
+.ao-anime-torrent-group-title b{color:#eee;font-size:11px}
+.ao-anime-torrent-group-title small{color:#85898b;font-size:9px}
+.ao-anime-torrent-link{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 13px;border-bottom:1px solid #22242a}
+.ao-anime-torrent-link:last-child{border-bottom:0}
+.ao-anime-torrent-link>div{display:flex;min-width:0;flex:1;flex-direction:column;gap:4px}
+.ao-anime-torrent-link>div b{overflow:hidden;color:#ddd;font-size:10px;text-overflow:ellipsis;white-space:nowrap}
+.ao-anime-torrent-link>div small{color:#85898b;font-size:8px}
+.ao-anime-torrent-link .ao-watch{flex:none;margin:0;padding:8px 11px;font-size:9px;text-decoration:none}
+.ao-anime-torrent-remove{flex:none;border:0;background:transparent;color:#9a9a9a;font-size:9px;cursor:pointer}
+.ao-anime-torrent-remove:hover{color:#e6a4a4}
+.ao-anime-torrent-empty,.ao-anime-torrent-footnote{color:#85898b;font-size:9px;line-height:1.6}
+.ao-anime-torrent-footnote{margin:12px 0 0}
+.ao-anime-watch-downloads{margin:18px 0;padding:16px;border:1px solid #292b30;background:#101113}
+.ao-anime-watch-downloads h2{font-size:16px}
+@media(max-width:700px){
+ .ao-anime-torrent-links{padding:14px}
+ .ao-anime-torrent-heading{align-items:flex-start;flex-direction:column}
+ .ao-anime-torrent-form{grid-template-columns:1fr}
+ .ao-anime-torrent-form button{grid-column:auto;width:100%}
+ .ao-anime-torrent-link{align-items:flex-start;flex-direction:column}
+ .ao-anime-torrent-link .ao-watch{width:100%;text-align:center}
+ .ao-anime-torrent-remove{align-self:flex-end}
+}
