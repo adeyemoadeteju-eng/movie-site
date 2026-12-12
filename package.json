@@ -24,7 +24,8 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.51.0",
-    "@tauri-apps/cli": "^2.0.0"
+    "@tauri-apps/cli": "^2.0.0",
+    "vite-plugin-node-polyfills": "^0.23.0"
   },
   "overrides": {
     "@babel/core": "7.28.5",
