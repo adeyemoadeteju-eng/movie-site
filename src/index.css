@@ -2766,3 +2766,25 @@ body{background:#101113}
 .ao-webtorrent-import-kind.is-collection{border-color:#45624d;color:#a8cfb1}
 .ao-webtorrent-import-more{margin:0;padding:9px 12px;color:#9295a0;font-size:9px}
 @media(max-width:700px){.ao-webtorrent-import-preview-item{align-items:flex-start}.ao-webtorrent-import-kind{margin-top:2px}}
+
+
+/* Anime detail download controls backed by the imported personal torrent catalogue */
+.ao-detail-actions{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:0 0 12px}
+.ao-detail-actions .ao-watch{margin:0}
+.ao-detail-actions .ao-follow-button{margin:0}
+.ao-episode-download-row{display:flex;align-items:stretch;gap:6px;min-width:0}
+.ao-episode-download-row>a{flex:1;min-width:0}
+.ao-episode-download-row>button{flex:none;padding:9px 11px;border:1px solid rgba(145,136,220,.28);border-radius:5px;background:rgba(129,121,194,.12);color:#c9c3f0;font-size:9px;font-weight:700;cursor:pointer}
+.ao-episode-download-row>button:hover{border-color:rgba(145,136,220,.65);background:rgba(129,121,194,.22);color:#fff}
+.ao-anime-torrent-message{overflow-wrap:anywhere}
+.ao-webtorrent-availability{display:block;margin-top:3px;color:#9b9da9;font-size:8px!important;line-height:1.5}
+.ao-webtorrent-availability.is-online{color:#8acba0}
+.ao-webtorrent-availability.is-metadata-found{color:#c4b783}
+.ao-webtorrent-availability.is-no-peers{color:#d4ad80}
+.ao-webtorrent-availability.is-error{color:#d98c96}
+@media(max-width:700px){
+ .ao-detail-actions{align-items:stretch;flex-direction:column}
+ .ao-detail-actions>*{width:100%;justify-content:center}
+ .ao-episode-download-row{flex-direction:column}
+ .ao-episode-download-row>button{width:100%;padding:10px}
+}
