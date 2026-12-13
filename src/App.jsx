@@ -1,6 +1,8 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {HashRouter,Link,Route,Routes,useNavigate,useParams,useSearchParams} from 'react-router-dom';
 import { findTorrentForMedia, queueTorrentSource, readTorrentLibrary, TORRENT_LIBRARY_CHANGE_EVENT } from './utils/torrent-library.js';
+import { classifyAnimeFile } from './utils/anime-media-organizer.js';
+import { startTorrentDownload } from './utils/torrent-download.js';
 import ProfileStatsSync from './components/ProfileStatsSync.jsx';
 import CustomListActions from './components/CustomListActions.jsx';
 import NavigationShell from './components/NavigationShell.jsx';
@@ -108,7 +110,7 @@ function ApiWarmup(){
    try{last=Number(localStorage.getItem(API_WARMUP_KEY)||0)}catch{}
    if(now-last<API_WARMUP_INTERVAL)return;
    try{localStorage.setItem(API_WARMUP_KEY,String(now))}catch{}
-   [API+'/healthz',ANIVEXA_API+'/',TORRENT_API+'/healthz'].forEach(url=>{
+   [API+'/healthz',ANIVEXA_API+'/'].forEach(url=>{
     fetch(url,{method:'GET',mode:'no-cors',cache:'no-store',keepalive:true}).catch(()=>{});
    });
   };
@@ -340,7 +342,7 @@ function isServerReportedUnreliable(source){try{return (JSON.parse(localStorage.
 function reportServerUnreliable(source){try{const current=JSON.parse(localStorage.getItem(UNRELIABLE_SERVER_KEY)||'[]');localStorage.setItem(UNRELIABLE_SERVER_KEY,JSON.stringify([...new Set([...current,sourceServerId(source)])]));}catch{}}
 function Header(props){return <NavigationShell {...props}/>}
 function Footer(){return <footer className="ao-footer"><div className="ao-footer-inner"><Link to="/" className="ao-footer-brand">Ani<span>Orbit</span></Link><p>Discover your next anime and TV show.</p><span className="ao-footer-note">ANIORBIT</span></div></footer>}
-function Tile({item,priority=false,downloadsReady=false}){
+function Tile({item,priority=false}){
  const score=Number(item?.meanScore||item?.averageScore||0);
  const meta=[item?.format||'TV',item?.seasonYear,score>0?(score/10).toFixed(1)+'/10':''].filter(Boolean).join(' · ');
  return <article className="ao-tile-card">
@@ -348,12 +350,10 @@ function Tile({item,priority=false,downloadsReady=false}){
    <div className="ao-poster"><AnimePoster item={item} priority={priority}/><span className="ao-tag">{item?.format||'TV'}</span>{score>0&&<span className="ao-card-score" aria-label={'Rating '+(score/10).toFixed(1)+' out of 10'}>★ {(score/10).toFixed(1)}</span>}</div>
    <div className="ao-tile-info"><h3>{title(item)}</h3><span className="ao-tile-meta">{meta}</span></div>
   </Link>
-  {downloadsReady&&<Link className="ao-tile-download" to={'/anime/'+item.id}>↓ Download available</Link>}
  </article>;
 }
 function TileGrid({items,loading,emptyLabel='No anime found.',layout='grid',label='Anime',priorityFirst=false}){
  const railRef=useRef(null);
- const torrentItems=useTorrentLibraryData();
  const moveRail=direction=>{
   const rail=railRef.current;
   if(!rail)return;
@@ -362,11 +362,7 @@ function TileGrid({items,loading,emptyLabel='No anime found.',layout='grid',labe
  };
  const list=Array.isArray(items)?items:[];
  const cards=list.length
-  ?list.map((item,index)=>{
-   const names=[title(item),item?.title?.english,item?.title?.romaji,item?.title?.native,item?.name].filter(Boolean);
-   const match=findTorrentForMedia({titles:names,mediaType:'any',requireEnglish:true,requirePeers:true,libraryItems:torrentItems});
-   return <Tile key={item.id||index} item={item} priority={layout==='rail'?Boolean(priorityFirst)&&index<2:index<3} downloadsReady={match.status==='match'}/>;
-  })
+  ?list.map((item,index)=><Tile key={item.id||index} item={item} priority={layout==='rail'?Boolean(priorityFirst)&&index<2:index<3}/>)
   :loading
    ?Array.from({length:8},(_,index)=><div className="ao-tile ao-skeleton" key={'skeleton-'+index} role="status" aria-label="Loading anime"><div className="ao-poster"/><div className="ao-tile-info"><span/><span/></div></div>)
    :<div className="ao-empty">{emptyLabel}</div>;
@@ -643,6 +639,7 @@ function Details(){
  const torrentItems=useTorrentLibraryData();
  const [downloadStatus,setDownloadStatus]=useState('');
  const [downloadStatusError,setDownloadStatusError]=useState(false);
+ const [downloadBusy,setDownloadBusy]=useState(false);
  const [hideWatchedEpisodes,setHideWatchedEpisodes]=useState(()=>{try{return localStorage.getItem('aniorbit-hide-watched-episodes')==='true'}catch{return false}});
  useEffect(()=>{try{localStorage.setItem('aniorbit-hide-watched-episodes',String(hideWatchedEpisodes))}catch{}},[hideWatchedEpisodes]);
  const trackingStatus=libraryData.tracking?.[String(id)]?.status||'';
@@ -718,14 +715,27 @@ function Details(){
  const visibleEpisodes=hideWatchedEpisodes?displayedEpisodes.filter(ep=>!(libraryData.watchedEpisodes?.[String(id)]||[]).includes(Number(ep.number))):displayedEpisodes;
  const animeTitles=[title(anime),anime?.title?.english,anime?.title?.romaji,anime?.title?.native,anime?.name].filter(Boolean);
  const episodeTorrentMatches=useMemo(()=>{
+  const requested=new Set(displayedEpisodes.map(ep=>Number(ep.number)));
+  const candidates=new Set();
+  // Only run title matching for episode numbers represented in the saved library.
+  for(const item of torrentItems){
+   const organization=item.organization||{};
+   const directEpisode=Number(organization.episode)||0;
+   if(requested.has(directEpisode))candidates.add(directEpisode);
+   for(const file of Array.isArray(item.files)?item.files:[]){
+    const parsed=classifyAnimeFile(file?.name,organization.title||item.name||'');
+    const fileEpisode=Number(parsed.episode)||0;
+    if(requested.has(fileEpisode))candidates.add(fileEpisode);
+   }
+  }
   const matches=new Map();
-  for(const ep of displayedEpisodes){
-   matches.set(Number(ep.number),findTorrentForMedia({
+  for(const episode of candidates){
+   matches.set(episode,findTorrentForMedia({
     titles:animeTitles,
-    episode:Number(ep.number),
+    episode,
     mediaType:'episode',
     requireEnglish:true,
-    requirePeers:true,
+    requirePeers:false,
     libraryItems:torrentItems
    }));
   }
@@ -740,60 +750,60 @@ function Details(){
  const seasonNumber=seasonNumberFor(anime);
  const seasonLinks=(anime?.relations?.edges||[]).filter(edge=>['PREQUEL','SEQUEL'].includes(edge?.relationType)&&edge?.node?.type==='ANIME'&&['TV','ONA'].includes(edge?.node?.format)&&edge?.node?.id).filter((edge,index,all)=>all.findIndex(other=>String(other.node.id)===String(edge.node.id))===index).sort((a,b)=>(a.relationType==='PREQUEL'?-1:1)-(b.relationType==='PREQUEL'?-1:1));
  const characterSearch=characterQuery.trim().toLowerCase();
- const downloadFromLibrary=episodeNumber=>{
-  const names=[title(anime),anime?.title?.english,anime?.title?.romaji,anime?.title?.native,anime?.name].filter(Boolean);
-  const result=findTorrentForMedia({
-   titles:names,
-   episode:episodeNumber,
-   mediaType:episodeNumber?'episode':String(anime?.format||'').toUpperCase()==='MOVIE'?'movie':'collection',
-   requireEnglish:true,
-   requirePeers:true,
-   libraryItems:torrentItems
-  });
-  if(result.status!=='match'){
-   const message=result.status==='no-english'
-    ? 'A matching title is in your library, but none of its imported releases is tagged English.'
-    : result.status==='wrong-episode'
-      ? 'This title is in your library, but there is no matching torrent for this episode.'
-      : result.status==='no-peers'
-        ? 'A matching English release is saved, but it has not found peers yet. The Download button will appear here when peers are found.'
-        : 'No matching English torrent is in your imported AniOrbit library yet.';
-   setDownloadStatus(message);setDownloadStatusError(true);return;
-  }
-  const organization={
-   ...(result.organization||{}),
-   title:result.organization?.title||title(anime),
-   animeId:String(id),
-   season:seasonNumber,
-   episode:Number(episodeNumber)||result.organization?.episode||null,
-   mediaType:result.organization?.mediaType||result.parsed.mediaType,
-   audioLanguages:result.organization?.audioLanguages||result.parsed.audioLanguages||[],
+ const downloadFromLibrary=async episodeNumber=>{
+   if(downloadBusy)return;
+   const names=[title(anime),anime?.title?.english,anime?.title?.romaji,anime?.title?.native,anime?.name].filter(Boolean);
+   const result=episodeNumber
+    ?episodeTorrentMatches.get(Number(episodeNumber))||findTorrentForMedia({titles:names,episode:episodeNumber,mediaType:'episode',requireEnglish:true,requirePeers:false,libraryItems:torrentItems})
+    :findTorrentForMedia({titles:names,mediaType:String(anime?.format||'').toUpperCase()==='MOVIE'?'movie':'collection',requireEnglish:true,requirePeers:false,libraryItems:torrentItems});
+   if(result.status!=='match'){
+    const message=result.status==='no-english'
+     ? 'A matching title is in your library, but none of its imported releases is tagged English.'
+     : result.status==='wrong-episode'
+       ? 'This title is in your library, but there is no matching torrent for this episode.'
+       : 'No matching English torrent is in your imported AniOrbit library yet.';
+    setDownloadStatus(message);setDownloadStatusError(true);return;
+   }
+   const organization={
+    ...(result.organization||{}),
+    title:result.organization?.title||title(anime),
+    animeId:String(id),
+    season:seasonNumber,
+    episode:Number(episodeNumber)||result.organization?.episode||null,
+    mediaType:result.organization?.mediaType||result.parsed.mediaType,
+    audioLanguages:result.organization?.audioLanguages||result.parsed.audioLanguages||[],
     languageHints:result.organization?.languageHints||result.parsed.audioLanguages||[],
-   fileIndex:result.matchedFile?.index!==undefined&&result.matchedFile?.index!==null&&Number.isInteger(Number(result.matchedFile.index))?Number(result.matchedFile.index):undefined,
-   fileName:result.matchedFile?.name||undefined
+    fileIndex:result.matchedFile?.index!==undefined&&result.matchedFile?.index!==null&&Number.isInteger(Number(result.matchedFile.index))?Number(result.matchedFile.index):undefined,
+    fileName:result.matchedFile?.name||undefined
+   };
+   const queued=queueTorrentSource(result.item.source,result.item.name||result.parsed.releaseName,organization);
+   if(!queued.ok){setDownloadStatus(queued.reason||'AniOrbit could not queue this torrent.');setDownloadStatusError(true);return;}
+   setDownloadBusy(true);
+   setDownloadStatusError(false);
+   try{
+    const started=await startTorrentDownload(queued.entry,{
+     title:organization.fileName||result.matchedFile?.name||result.parsed.releaseName||queued.entry.name,
+     episode:Number(episodeNumber)||organization.episode||null,
+     fileIndex:organization.fileIndex,
+     mediaType:organization.mediaType
+    },setDownloadStatus);
+    setDownloadStatus('Download started: '+started.fileName+'. Your browser will save the file.');
+    setDownloadStatusError(false);
+   }catch(error){
+    setDownloadStatus(error.message||'The download could not be started.');
+    setDownloadStatusError(true);
+   }finally{
+    setDownloadBusy(false);
+   }
   };
-  const queued=queueTorrentSource(result.item.source,result.item.name||result.parsed.releaseName,organization);
-  if(!queued.ok){setDownloadStatus(queued.reason||'AniOrbit could not queue this torrent.');setDownloadStatusError(true);return;}
-  setDownloadStatus('Found an English-tagged match: '+(result.parsed.releaseName||result.item.name)+'. Opening Downloads…');
-  setDownloadStatusError(false);
-  const downloadParams = new URLSearchParams({ autodownload: queued.entry.id, downloadTitle: title(anime) });
-  const requestedEpisode = Number(episodeNumber) || Number(result.organization?.episode) || null;
-  if (requestedEpisode) downloadParams.set('episode', String(requestedEpisode));
-  const selectedFileIndex = result.matchedFile?.index;
-  if (selectedFileIndex !== undefined && selectedFileIndex !== null && selectedFileIndex !== '' && Number.isInteger(Number(selectedFileIndex)) && Number(selectedFileIndex) >= 0) {
-   downloadParams.set('fileIndex', String(Number(selectedFileIndex)));
-  }
-  if (result.organization?.mediaType) downloadParams.set('mediaType', String(result.organization.mediaType));
-  navigate('/downloads?' + downloadParams.toString());
- };
- const visibleCharacters=characters.filter(edge=>{
+  const visibleCharacters=characters.filter(edge=>{
   const node=edge?.node||{};
   const actorNames=(edge?.voiceActors||[]).map(actor=>actor?.name?.full||actor?.name?.native||'').filter(Boolean);
   return [node?.name?.full,node?.name?.userPreferred,node?.name?.native,...actorNames].filter(Boolean).join(' ').toLowerCase().includes(characterSearch);
  });
  return <><Header/>{loading?<div className="ao-pending">Loading anime...</div>:anime&&isAdultAnime(anime)?<main className="ao-detail ao-maturity-hidden"><section><span className="ao-discovery-kicker">CONTENT FILTER</span><h1>Title not available</h1><p>Adult and hentai titles are excluded from AniOrbit.</p><Link className="ao-watch" to="/">Back to Discover</Link></section></main>:anime?<main className="ao-detail">
  <div className="ao-detail-backdrop" style={{backgroundImage:'url('+image(anime)+')'}}/>
- <section className="ao-detail-top"><div className="ao-detail-poster"><AnimePoster item={anime} alt={title(anime)}/></div><div className="ao-detail-copy"><h1>{title(anime)}</h1><div className="ao-detail-tags"><span>HD</span><span>{anime.format||'TV'}</span><span>{anime.seasonYear||'—'}</span></div><div className="ao-detail-actions"><Link className="ao-watch" to={'/watch/'+id+'/1/'+defaultAudio()+'/embed?mal='+(anime.idMal||'')+'&title='+encodeURIComponent(title(anime))}>▶ &nbsp; Watch Now</Link><button type="button" className="ao-follow-button" onClick={()=>downloadFromLibrary(null)}>↓ &nbsp; Download from library</button></div><button className="ao-follow-button" type="button" onClick={toggleFollow}>{isFollowing?'✓ In your watchlist':'+ Add to watchlist'}</button><label className="ao-tracking-control"><span>My anime status</span><select aria-label="My anime status" value={trackingStatus} onChange={event=>updateTrackingStatus(anime,event.target.value)}><option value="">Not tracking</option>{TRACKING_STATUSES.map(status=><option key={status} value={status}>{status}</option>)}</select></label><CustomListActions anime={anime}/><p className="ao-synopsis">{clean(anime.description||anime.synopsis)||'No synopsis available.'}</p></div><aside className="ao-info"><h3>Overview:</h3><p>{clean(anime.description||anime.synopsis)||'No overview available.'}</p>{[['Other Names',anime.title?.native||anime.title?.romaji],['Episodes',episodeList.length||anime.episodes||'—'],['Release Year',anime.seasonYear||'—'],['Type',anime.format||'TV'],['Status',anime.status||'—'],['Rating',anime.meanScore||anime.averageScore?((Number(anime.meanScore||anime.averageScore)/10).toFixed(1)+'/10'):'—'],['Studio',(anime.studios?.nodes||[]).filter(studio=>studio?.isAnimationStudio!==false).map(studio=>studio?.name).filter(Boolean).join(', ')||'—']].map(([k,v])=><div className="ao-info-row" key={k}><b>{k}:</b><span>{v||'—'}</span></div>)}<div className="ao-genres"><b>Genres:</b> {(anime.genres||[]).join(', ')}</div></aside></section>
+ <section className="ao-detail-top"><div className="ao-detail-poster"><AnimePoster item={anime} alt={title(anime)}/></div><div className="ao-detail-copy"><h1>{title(anime)}</h1><div className="ao-detail-tags"><span>HD</span><span>{anime.format||'TV'}</span><span>{anime.seasonYear||'—'}</span></div><div className="ao-detail-actions"><Link className="ao-watch" to={'/watch/'+id+'/1/'+defaultAudio()+'/embed?mal='+(anime.idMal||'')+'&title='+encodeURIComponent(title(anime))}>▶ &nbsp; Watch Now</Link><button type="button" className="ao-follow-button" onClick={()=>downloadFromLibrary(null)} disabled={downloadBusy}>{downloadBusy?'Preparing…':'↓  Download from library'}</button></div><button className="ao-follow-button" type="button" onClick={toggleFollow}>{isFollowing?'✓ In your watchlist':'+ Add to watchlist'}</button><label className="ao-tracking-control"><span>My anime status</span><select aria-label="My anime status" value={trackingStatus} onChange={event=>updateTrackingStatus(anime,event.target.value)}><option value="">Not tracking</option>{TRACKING_STATUSES.map(status=><option key={status} value={status}>{status}</option>)}</select></label><CustomListActions anime={anime}/><p className="ao-synopsis">{clean(anime.description||anime.synopsis)||'No synopsis available.'}</p></div><aside className="ao-info"><h3>Overview:</h3><p>{clean(anime.description||anime.synopsis)||'No overview available.'}</p>{[['Other Names',anime.title?.native||anime.title?.romaji],['Episodes',episodeList.length||anime.episodes||'—'],['Release Year',anime.seasonYear||'—'],['Type',anime.format||'TV'],['Status',anime.status||'—'],['Rating',anime.meanScore||anime.averageScore?((Number(anime.meanScore||anime.averageScore)/10).toFixed(1)+'/10'):'—'],['Studio',(anime.studios?.nodes||[]).filter(studio=>studio?.isAnimationStudio!==false).map(studio=>studio?.name).filter(Boolean).join(', ')||'—']].map(([k,v])=><div className="ao-info-row" key={k}><b>{k}:</b><span>{v||'—'}</span></div>)}<div className="ao-genres"><b>Genres:</b> {(anime.genres||[]).join(', ')}</div></aside></section>
  <section className="ao-section ao-dub-finder" aria-labelledby="ao-dub-titlebar">
   <div className="ao-dub-titlebar">
    <div><span className="ao-dub-kicker">OFFICIAL STREAMING LOOKUP · CANADA</span><h2 id="ao-dub-titlebar">English dub finder</h2></div>
@@ -812,13 +822,13 @@ function Details(){
     <p className="ao-dub-message">The official service lookup is temporarily unavailable. Try again later.</p>}
   <p className="ao-dub-footnote">This finder points to licensed service listings; it does not extract or host video files.</p>
  </section>
- <section className="ao-episodes" id="watch"><div className="ao-episodes-titlebar"><h2>Season {seasonNumber} Episodes</h2><label><input type="checkbox" checked={hideWatchedEpisodes} onChange={event=>setHideWatchedEpisodes(event.target.checked)}/> Hide watched</label></div>{episodesLoading&&!displayedEpisodes.length?<p>Loading episode list...</p>:visibleEpisodes.length?<><div className="ao-episode-grid">{visibleEpisodes.map(ep=><article className="ao-episode-download-row" key={ep.number}><Link to={'/watch/'+id+'/'+ep.number+'/'+defaultAudio()+'/embed?mal='+(anime.idMal||'')+'&title='+encodeURIComponent(title(anime))}><b>S{seasonNumber} · EP {ep.number}</b><span>{ep.title||title(anime)+' - Episode '+ep.number}</span><i>{(libraryData.watchedEpisodes?.[String(id)]||[]).includes(Number(ep.number))?'✓':'▶'}</i></Link>{episodeTorrentMatches.get(Number(ep.number))?.status==='match'?<button type="button" onClick={()=>downloadFromLibrary(ep.number)}>Download</button>:episodeTorrentMatches.get(Number(ep.number))?.status==='no-peers'?<span className="ao-episode-download-pending">Waiting for peers</span>:null}</article>)}</div>{episodesError&&<p className="ao-error">Live episode data is temporarily unavailable. Showing the episode count from AniList instead.</p>}</>:displayedEpisodes.length?<p className="ao-episodes-empty">All episodes in this list are marked watched. Turn off “Hide watched” to see them again.</p>:<div><p>{episodesError?'The episode list could not be loaded.':'Episode count is not available for this title.'}</p><button className="ao-reset" onClick={loadEpisodes} disabled={episodesLoading}>{episodesLoading?'Retrying...':'Retry episode list'}</button></div>}{seasonLinks.length>0&&<div className="ao-season-nav"><div className="ao-season-titlebar"><h3>More Seasons</h3><span>Continue the series</span></div><div className="ao-season-grid">{seasonLinks.map(edge=><Link className="ao-season-card" key={edge.node.id} to={'/anime/'+edge.node.id}><img loading="lazy" src={edge.node.coverImage?.extraLarge||edge.node.coverImage?.large||''} alt=""/><span className="ao-season-card-copy"><small>{edge.relationType==='PREQUEL'?'Previous season':'Next season'}</small><b>{edge.node.title?.english||edge.node.title?.romaji||'Related season'}</b>{edge.node.episodes&&<em>{edge.node.episodes} episodes</em>}</span><i>›</i></Link>)}</div></div>}</section>
+ <section className="ao-episodes" id="watch"><div className="ao-episodes-titlebar"><h2>Season {seasonNumber} Episodes</h2><label><input type="checkbox" checked={hideWatchedEpisodes} onChange={event=>setHideWatchedEpisodes(event.target.checked)}/> Hide watched</label></div>{episodesLoading&&!displayedEpisodes.length?<p>Loading episode list...</p>:visibleEpisodes.length?<><div className="ao-episode-grid">{visibleEpisodes.map(ep=><article className="ao-episode-download-row" key={ep.number}><Link to={'/watch/'+id+'/'+ep.number+'/'+defaultAudio()+'/embed?mal='+(anime.idMal||'')+'&title='+encodeURIComponent(title(anime))}><b>S{seasonNumber} · EP {ep.number}</b><span>{ep.title||title(anime)+' - Episode '+ep.number}</span><i>{(libraryData.watchedEpisodes?.[String(id)]||[]).includes(Number(ep.number))?'✓':'▶'}</i></Link>{episodeTorrentMatches.get(Number(ep.number))?.status==='match'?<button type="button" onClick={()=>downloadFromLibrary(ep.number)} disabled={downloadBusy}>{downloadBusy?'Preparing…':'Download'}</button>:null}</article>)}</div>{episodesError&&<p className="ao-error">Live episode data is temporarily unavailable. Showing the episode count from AniList instead.</p>}</>:displayedEpisodes.length?<p className="ao-episodes-empty">All episodes in this list are marked watched. Turn off “Hide watched” to see them again.</p>:<div><p>{episodesError?'The episode list could not be loaded.':'Episode count is not available for this title.'}</p><button className="ao-reset" onClick={loadEpisodes} disabled={episodesLoading}>{episodesLoading?'Retrying...':'Retry episode list'}</button></div>}{seasonLinks.length>0&&<div className="ao-season-nav"><div className="ao-season-titlebar"><h3>More Seasons</h3><span>Continue the series</span></div><div className="ao-season-grid">{seasonLinks.map(edge=><Link className="ao-season-card" key={edge.node.id} to={'/anime/'+edge.node.id}><img loading="lazy" src={edge.node.coverImage?.extraLarge||edge.node.coverImage?.large||''} alt=""/><span className="ao-season-card-copy"><small>{edge.relationType==='PREQUEL'?'Previous season':'Next season'}</small><b>{edge.node.title?.english||edge.node.title?.romaji||'Related season'}</b>{edge.node.episodes&&<em>{edge.node.episodes} episodes</em>}</span><i>›</i></Link>)}</div></div>}</section>
  <section className="ao-section ao-anime-torrent-links" aria-labelledby="ao-anime-downloads-title">
   <div className="ao-anime-torrent-heading">
-   <div><span className="ao-discovery-kicker">YOUR IMPORTED TORRENT LIBRARY</span><h2 id="ao-anime-downloads-title">Automatic downloads</h2><p>AniOrbit checks your imported library against this title. {Array.from(episodeTorrentMatches.values()).filter(match=>match.status==='match').length} episode{Array.from(episodeTorrentMatches.values()).filter(match=>match.status==='match').length===1?'':'s'} currently have an English-tagged release with peers.</p></div>
+   <div><span className="ao-discovery-kicker">YOUR IMPORTED TORRENT LIBRARY</span><h2 id="ao-anime-downloads-title">Automatic downloads</h2><p>{Array.from(episodeTorrentMatches.values()).filter(match=>match.status==='match').length} episode{Array.from(episodeTorrentMatches.values()).filter(match=>match.status==='match').length===1?'':'s'} match an English-tagged release in your saved library.</p></div>
   </div>
   {downloadStatus&&<p className={'ao-anime-torrent-message'+(downloadStatusError?' is-error':'')} role="status">{downloadStatus}</p>}
-  <p className="ao-anime-torrent-footnote">Download buttons appear automatically after an imported release has been checked and peers are found. Language labels are release-name hints, not verification of the media’s audio tracks.</p>
+  <p className="ao-anime-torrent-footnote">Peer availability is checked only when Download is pressed. Language labels are release-name hints, not verification of the media’s audio tracks.</p>
  </section>
  <section className="ao-section ao-characters" aria-label="Characters and voice actors">
   <div className="ao-characters-titlebar"><div><span className="ao-discovery-kicker">MEET THE CAST</span><h2>Characters &amp; voice actors</h2></div><input type="search" aria-label="Search characters and voice actors" placeholder="Search cast…" value={characterQuery} onChange={event=>setCharacterQuery(event.target.value)}/></div>
