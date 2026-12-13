@@ -127,18 +127,20 @@ test('parse-torrent accepts normalized hexadecimal BTIH identifiers', async () =
     'magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
   );
 
+  const hexMagnet = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&tr=udp%3A%2F%2Ftracker.example%3A80';
+  const base32Magnet = 'magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
   const [hexParsed, base32Parsed] = await Promise.all([
-    parseTorrent(hexIdentifier.infoHash),
-    parseTorrent(base32Identifier.infoHash)
+    parseTorrent(hexMagnet),
+    parseTorrent(base32Magnet)
   ]);
 
   expect(hexParsed.infoHash).toBe('0123456789abcdef0123456789abcdef01234567');
   expect(base32Parsed.infoHash).toBe('0000000000000000000000000000000000000000');
-  expect(hexParsed.announce).toEqual([]);
-  expect(hexIdentifier.infoHashBuffer).toHaveLength(20);
-  expect(base32Identifier.infoHashBuffer).toHaveLength(20);
-  expect(hexIdentifier.infoHashBuffer.toString('hex')).toBe(hexIdentifier.infoHash);
-  expect(base32Identifier.infoHashBuffer.toString('hex')).toBe(base32Identifier.infoHash);
+  expect(hexParsed.announce).toEqual(['udp://tracker.example:80']);
+  expect(hexParsed.infoHashBuffer).toHaveLength(20);
+  expect(base32Parsed.infoHashBuffer).toHaveLength(20);
+  expect(hexParsed.infoHashBuffer.toString('hex')).toBe(hexIdentifier.infoHash);
+  expect(base32Parsed.infoHashBuffer.toString('hex')).toBe(base32Identifier.infoHash);
   expect(base32Parsed.infoHash).toHaveLength(40);
 });
 
