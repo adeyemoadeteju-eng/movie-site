@@ -776,7 +776,15 @@ function Details(){
   if(!queued.ok){setDownloadStatus(queued.reason||'AniOrbit could not queue this torrent.');setDownloadStatusError(true);return;}
   setDownloadStatus('Found an English-tagged match: '+(result.parsed.releaseName||result.item.name)+'. Opening Downloads…');
   setDownloadStatusError(false);
-  navigate('/downloads?autodownload='+encodeURIComponent(queued.entry.id));
+  const downloadParams = new URLSearchParams({ autodownload: queued.entry.id, downloadTitle: title(anime) });
+  const requestedEpisode = Number(episodeNumber) || Number(result.organization?.episode) || null;
+  if (requestedEpisode) downloadParams.set('episode', String(requestedEpisode));
+  const selectedFileIndex = result.matchedFile?.index;
+  if (selectedFileIndex !== undefined && selectedFileIndex !== null && selectedFileIndex !== '' && Number.isInteger(Number(selectedFileIndex)) && Number(selectedFileIndex) >= 0) {
+   downloadParams.set('fileIndex', String(Number(selectedFileIndex)));
+  }
+  if (result.organization?.mediaType) downloadParams.set('mediaType', String(result.organization.mediaType));
+  navigate('/downloads?' + downloadParams.toString());
  };
  const visibleCharacters=characters.filter(edge=>{
   const node=edge?.node||{};
