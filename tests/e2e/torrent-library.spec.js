@@ -230,7 +230,7 @@ test('Downloads page imports magnet links from a plain-text file', async ({ page
     first,
     'Second episode: ' + second,
     '# Notes are ignored by the parser'
-  ].join('\\n');
+  ].join('\n');
 
   await page.goto('/movie-site/#/downloads');
   await page.getByLabel('Add magnet text files').setInputFiles({
