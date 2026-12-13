@@ -149,14 +149,17 @@ function createTorrentClient() {
   return client;
 }
 
-// WebTorrent officially accepts an info-hash string plus announce/urlList
-// options. This avoids manufacturing an incomplete parse-torrent object.
+// Pass the normalized magnet URI itself to WebTorrent. Its own
+// parse-torrent/magnet-uri pipeline creates both infoHash and the required
+// infoHashBuffer. Passing only a hex hash can take a different parser path
+// across dependency versions and leave the buffer missing in WebTorrent.
 function addMagnetToClient(client, source, options = {}) {
-  const torrentId = torrentIdentifierFromMagnet(source);
-  if (!torrentId) throw new Error('The magnet does not contain a valid 20-byte BitTorrent info-hash.');
-  return client.add(torrentId.infoHash, {
-    announce: torrentId.announce,
-    urlList: torrentId.urlList,
+  const normalized = normalizeTorrentMagnet(source);
+  const torrentId = torrentIdentifierFromMagnet(normalized);
+  if (!normalized || !torrentId) {
+    throw new Error('The magnet does not contain a valid 20-byte BitTorrent info-hash.');
+  }
+  return client.add(normalized, {
     path: DOWNLOAD_ROOT,
     maxWebConns: 4,
     ...options
