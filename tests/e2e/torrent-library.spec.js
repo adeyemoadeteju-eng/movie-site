@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { classifyAnimeFile, classifyTorrentSource, organizeAnimeMedia } from '../../src/utils/anime-media-organizer.js'
-import { normalizeTorrentSource, parseTorrentBatch } from '../../src/utils/torrent-library.js'
+import { findTorrentForMedia, normalizeTorrentSource, parseTorrentBatch } from '../../src/utils/torrent-library.js'
 import { torrentIdentifierFromMagnet } from '../../server/torrent-identifiers.js'
 import parseTorrent from 'parse-torrent'
 import WebTorrent from 'webtorrent'
@@ -426,4 +426,42 @@ test('normal catalogue search shows a download link under titles with a peer-rea
   await page.getByRole('button', { name: 'Search' }).click();
   await expect(page.getByRole('heading', { name: 'Results for “Sample Anime”' })).toBeVisible();
   await expect(page.getByRole('link', { name: '↓ Download available' })).toBeVisible();
+});
+
+
+test('episode matcher safely distinguishes a missing episode from a matching release without peers', () => {
+  const libraryItems = [{
+    id: 'single-episode-release',
+    name: 'Sample Anime S01E02 1080p ENG AAC',
+    source: 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sample+Anime+S01E02+1080p+ENG+AAC',
+    availability: 'no-peers',
+    peerCount: 0,
+    organization: {
+      title: 'Sample Anime',
+      season: 1,
+      episode: 2,
+      mediaType: 'episode',
+      languageHints: ['English']
+    }
+  }];
+
+  const missingEpisode = findTorrentForMedia({
+    titles: ['Sample Anime'],
+    episode: 1,
+    mediaType: 'episode',
+    requireEnglish: true,
+    requirePeers: true,
+    libraryItems
+  });
+  expect(missingEpisode.status).toBe('wrong-episode');
+
+  const waitingForPeers = findTorrentForMedia({
+    titles: ['Sample Anime'],
+    episode: 2,
+    mediaType: 'episode',
+    requireEnglish: true,
+    requirePeers: true,
+    libraryItems
+  });
+  expect(waitingForPeers.status).toBe('no-peers');
 });

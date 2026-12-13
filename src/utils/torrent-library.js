@@ -162,6 +162,7 @@ export function findTorrentForMedia({
   let englishMatches = 0;
   let episodeMatches = 0;
   let peerlessMatches = false;
+  const requestedEpisode = Number(episode) || null;
 
   for (const item of queue) {
     const source = normalizeTorrentSource(item.source);
@@ -210,7 +211,8 @@ export function findTorrentForMedia({
       });
     }
 
-    const requestedEpisode = Number(episode) || null;
+    const mediaFileCount = (Array.isArray(item.files) ? item.files : [])
+      .filter(file => /\.(?:mp4|m4v|webm|ogv|ogg|mov|mkv|avi)$/i.test(String(file?.name || ''))).length;
     for (const candidate of candidates) {
       const titleScore = Math.max(0, ...wantedTitles.map(value => titleSimilarity(candidate.title, value)));
       if (!titleScore) continue;
@@ -224,6 +226,10 @@ export function findTorrentForMedia({
 
       const candidateEpisode = Number(candidate.episode) || null;
       if (requestedEpisode && candidateEpisode && requestedEpisode !== candidateEpisode) continue;
+      // Multi-episode torrents must match an exact filename episode. Never
+      // offer a generic release-level match that could select the wrong file.
+      if (requestedEpisode && mediaFileCount > 1 && !candidate.file && !candidateEpisode) continue;
+      if (requestedEpisode && candidate.file && !candidateEpisode) continue;
       if (requestedEpisode && candidateEpisode === requestedEpisode) episodeMatches++;
 
       if (requireEnglish && !englishTagged) continue;

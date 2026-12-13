@@ -769,7 +769,7 @@ function Details(){
    mediaType:result.organization?.mediaType||result.parsed.mediaType,
    audioLanguages:result.organization?.audioLanguages||result.parsed.audioLanguages||[],
     languageHints:result.organization?.languageHints||result.parsed.audioLanguages||[],
-   fileIndex:Number.isInteger(Number(result.matchedFile?.index))?Number(result.matchedFile.index):undefined,
+   fileIndex:result.matchedFile?.index!==undefined&&result.matchedFile?.index!==null&&Number.isInteger(Number(result.matchedFile.index))?Number(result.matchedFile.index):undefined,
    fileName:result.matchedFile?.name||undefined
   };
   const queued=queueTorrentSource(result.item.source,result.item.name||result.parsed.releaseName,organization);
