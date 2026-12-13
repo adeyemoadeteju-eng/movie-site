@@ -172,7 +172,7 @@ async function checkMagnets(sources) {
       // Give WebTorrent an already-parsed identifier with the 20-byte hash
       // buffer so it never needs to decode the original magnet URI.
       return {
-        torrent: client.add(torrentId.infoHashBuffer, {
+        torrent: client.add(torrentId.infoHash, {
           path: DOWNLOAD_ROOT,
           announce: torrentId.announce,
           urlList: torrentId.urlList
@@ -284,7 +284,7 @@ async function startDownload(user, payload) {
   try {
     const torrentId = torrentIdentifierFromMagnet(source);
     if (!torrentId) throw new Error('The magnet does not contain a valid 20-byte BitTorrent info-hash.');
-    torrent = client.add(torrentId.infoHashBuffer, {
+    torrent = client.add(torrentId.infoHash, {
       path: DOWNLOAD_ROOT,
       announce: torrentId.announce,
       urlList: torrentId.urlList
