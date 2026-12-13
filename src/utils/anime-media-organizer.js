@@ -112,7 +112,7 @@ const RELEASE_LANGUAGES = [
   { label: 'Italian', pattern: /\b(?:ITA|ITALIAN)\b/i },
   { label: 'Japanese', pattern: /\b(?:JAP|JPN|JAPANESE)\b/i },
   { label: 'French', pattern: /\b(?:FRE|FRA|FRENCH)\b/i },
-  { label: 'Spanish', pattern: /\b(?:SPA|SPANISH)\b/i },
+  { label: 'Spanish', pattern: /\b(?:SPANISH|ESP|LATAM|LATIN[ ._-]?AMERICA|CASTELLANO)\b/i },
   { label: 'German', pattern: /\b(?:GER|DEU|GERMAN)\b/i },
   { label: 'Portuguese', pattern: /\b(?:POR|PTBR|PORTUGUESE)\b/i },
   { label: 'Korean', pattern: /\b(?:KOR|KOREAN)\b/i },
