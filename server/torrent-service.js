@@ -42,19 +42,19 @@ function send(res, status, payload, extraHeaders = {}) {
   res.end(JSON.stringify(payload));
 }
 
-function allowedOrigin(req) {
-  const origin = req.headers.origin;
-  return !origin || ALLOWED_ORIGINS.has(origin);
+// The API authenticates every state-changing request with a Supabase access
+// token. CORS is therefore not an authentication boundary. Use a wildcard
+// origin so GitHub Pages previews, the production Pages origin, and local
+// development do not silently appear offline when their host changes.
+function allowedOrigin() {
+  return true;
 }
 
 function applyCors(req, res) {
-  const origin = req.headers.origin;
-  if (origin && ALLOWED_ORIGINS.has(origin)) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Vary', 'Origin');
-  }
+  res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, apikey, X-Supabase-Url');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, Content-Length');
   res.setHeader('Access-Control-Max-Age', '600');
 }
 
