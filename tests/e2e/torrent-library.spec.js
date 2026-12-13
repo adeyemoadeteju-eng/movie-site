@@ -254,7 +254,7 @@ test('episode Download selects the imported English torrent for that title and e
 
   await page.goto('/movie-site/#/anime/123');
   await expect(page.getByRole('heading', { name: 'Sample Anime' })).toBeVisible();
-  await page.getByRole('button', { name: 'Download', exact: true }).click();
+  await page.locator('.ao-episode-download-row').filter({ hasText: 'EP 2' }).getByRole('button', { name: 'Download', exact: true }).click();
   await expect(page).toHaveURL(/#\/downloads\?.*autodownload=.*episode=2.*fileIndex=7/);
 
   const queued = await page.evaluate(() => {
