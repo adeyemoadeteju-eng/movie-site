@@ -101,7 +101,8 @@ test('parses magnet links from text files with comments and adjacent entries', (
   expect(parseTorrentBatch(textFile)).toEqual([first, second]);
   expect(parseTorrentBatch(first + second)).toEqual([first, second]);
 });
-\ntest('validates accepted magnet links', () => {
+
+test('validates accepted magnet links', () => {
   const magnet = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sample'
 
   expect(normalizeTorrentSource(magnet)).toBe(magnet)
