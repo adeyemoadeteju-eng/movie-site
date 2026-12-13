@@ -220,7 +220,7 @@ export function queueTorrentSource(value, label, organization = {}) {
       name: String(label || context.title || 'Imported torrent').trim().slice(0, 180),
       source,
       organization: context,
-      availability: 'checking',
+      availability: 'unknown',
       peerCount: 0,
       importedAt: new Date().toISOString()
     };
