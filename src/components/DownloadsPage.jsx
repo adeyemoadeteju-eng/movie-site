@@ -38,10 +38,26 @@ function statusClass(item) {
       : 'is-pending';
 }
 
+function restoreLibraryItems() {
+  const saved = readTorrentLibrary();
+  let changed = false;
+  const restored = saved.map(item => {
+    if (item.availability !== 'checking') return item;
+    changed = true;
+    return {
+      ...item,
+      availability: 'error',
+      availabilityMessage: 'The previous availability check was interrupted. Tap Recheck to try again.'
+    };
+  });
+  if (changed) saveTorrentLibrary(restored);
+  return restored;
+}
+
 export default function DownloadsPage({ Header, Footer }) {
   const [searchParams] = useSearchParams();
   const [pasted, setPasted] = useState('');
-  const [items, setItems] = useState(() => readTorrentLibrary());
+  const [items, setItems] = useState(() => restoreLibraryItems());
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -94,16 +110,30 @@ export default function DownloadsPage({ Header, Footer }) {
     if (error) throw error;
     const token = data.session?.access_token;
     if (!token) throw new Error('Sign in to AniOrbit using the account button at the top of the page first.');
-    const response = await fetch(TORRENT_API + path, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer ' + token,
-        apikey: supabasePublishableKey,
-        'X-Supabase-Url': supabaseUrl
-      },
-      body: JSON.stringify(body)
-    });
+    let response;
+    try {
+      response = await fetch(TORRENT_API + path, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + token,
+          apikey: supabasePublishableKey,
+          'X-Supabase-Url': supabaseUrl
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(path === '/api/torrents/check' ? 45_000 : 150_000)
+      });
+    } catch (requestError) {
+      if (requestError?.name === 'TimeoutError' || requestError?.name === 'AbortError') {
+        throw new Error(path === '/api/torrents/check'
+          ? 'The availability check timed out. Your magnets are still saved in this browser. Tap Recheck to try again.'
+          : 'The download request timed out. Your catalogue is still saved; try again.');
+      }
+      if (requestError instanceof TypeError) {
+        throw new Error('Could not connect to the download service. Your magnets are still saved in this browser. Try Check all or Recheck again.');
+      }
+      throw requestError;
+    }
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || 'The download service returned an error (' + response.status + ').');
     return result;
