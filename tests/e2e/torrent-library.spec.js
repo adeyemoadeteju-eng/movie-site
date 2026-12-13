@@ -289,7 +289,7 @@ test('episode Download selects the imported English torrent for that title and e
   await page.goto('/movie-site/#/anime/123');
   await expect(page.getByRole('heading', { name: 'Sample Anime' })).toBeVisible();
   await page.locator('.ao-episode-download-row').filter({ hasText: 'EP 2' }).getByRole('button', { name: 'Download', exact: true }).click();
-  await expect(page).toHaveURL(/#\\/anime\\/123$/);
+  await expect(page).toHaveURL(new RegExp('#/anime/123$'));
   await expect(page.locator('.ao-anime-torrent-message')).toContainText('Sign in to AniOrbit');
 
   const queued = await page.evaluate(() => {
