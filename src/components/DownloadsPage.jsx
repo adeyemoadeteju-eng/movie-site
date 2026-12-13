@@ -65,6 +65,7 @@ export default function DownloadsPage({ Header, Footer }) {
   const [message, setMessage] = useState('');
   const [messageError, setMessageError] = useState(false);
   const [serviceReady, setServiceReady] = useState(null);
+  const [serviceCheckKey, setServiceCheckKey] = useState(0);
   const [expanded, setExpanded] = useState('');
   const autoStarted = useRef(false);
   const autoDownloadId = searchParams.get('autodownload');
@@ -95,12 +96,38 @@ export default function DownloadsPage({ Header, Footer }) {
 
   useEffect(() => {
     let active = true;
-    fetch(TORRENT_API + '/healthz', { cache: 'no-store' })
-      .then(response => response.ok ? response.json() : Promise.reject(new Error('offline')))
-      .then(() => { if (active) setServiceReady(true); })
-      .catch(() => { if (active) setServiceReady(false); });
-    return () => { active = false; };
-  }, []);
+    let retryTimer;
+    const probe = async () => {
+      setServiceReady(null);
+      // Render's free instance may be waking from sleep. Retry before telling
+      // the user the service is offline instead of failing on one cold request.
+      for (const delay of [0, 2000, 5000, 9000]) {
+        if (delay) {
+          await new Promise(resolve => { retryTimer = setTimeout(resolve, delay); });
+        }
+        if (!active) return;
+        try {
+          const response = await fetch(TORRENT_API + '/healthz', {
+            cache: 'no-store',
+            signal: AbortSignal.timeout(18000)
+          });
+          if (!response.ok) throw new Error('Health check returned HTTP ' + response.status);
+          const health = await response.json();
+          if (health?.ok !== true) throw new Error('Unexpected health response');
+          if (active) setServiceReady(true);
+          return;
+        } catch {
+          // Try again; a single cold-start timeout is not a reliable outage signal.
+        }
+      }
+      if (active) setServiceReady(false);
+    };
+    probe();
+    return () => {
+      active = false;
+      clearTimeout(retryTimer);
+    };
+  }, [serviceCheckKey]);
 
   const requestApi = useCallback(async (path, body) => {
     if (!supabase || !isSupabaseConfigured || !supabaseUrl || !supabasePublishableKey) {
@@ -305,7 +332,8 @@ export default function DownloadsPage({ Header, Footer }) {
       <div><span className="ao-discovery-kicker">YOUR PRIVATE LIBRARY</span><h1>Downloads</h1><p>Paste magnet links or load a .txt list. Magnets are saved first, peer checks run separately, and matching anime downloads are sent to your browser.</p></div>
       <div className={'ao-download-service'+(serviceReady ? ' is-ready' : serviceReady === false ? ' is-offline' : '')}>
         <span className="ao-download-service-dot" />
-        <span>{serviceReady === null ? 'Checking service' : serviceReady ? 'Download service online' : 'Download service unavailable'}</span>
+        <span>{serviceReady === null ? 'Connecting to download service…' : serviceReady ? 'Download service online' : 'Service unreachable'}</span>
+        {serviceReady === false && <button type="button" onClick={() => setServiceCheckKey(value => value + 1)}>Reconnect</button>}
       </div>
     </section>
 
