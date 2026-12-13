@@ -258,7 +258,7 @@ export default function DownloadsPage({ Header, Footer }) {
       setMessageError(true);
       return;
     }
-    if (files.some(file => !/\\.txt$/i.test(file.name) && file.type !== 'text/plain')) {
+    if (files.some(file => !/\.txt$/i.test(file.name) && file.type !== 'text/plain')) {
       setMessage('Please select plain-text .txt files only.');
       setMessageError(true);
       return;
