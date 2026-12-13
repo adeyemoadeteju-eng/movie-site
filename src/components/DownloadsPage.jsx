@@ -589,44 +589,48 @@ export default function DownloadsPage({ Header, Footer }) {
         </div>
       </div>
       {showLibrary && (!items.length ? <div className="ao-download-empty"><span>↓</span><h3>Your catalogue is empty</h3><p>Paste your magnet links above to build your private download library.</p></div> :
-        <div className="ao-download-language-filter">
-          <label htmlFor="ao-language-filter">Audio language</label>
-          <select id="ao-language-filter" value={languageFilter} onChange={event => { setLanguageFilter(event.target.value); setLibraryVisibleCount(50); }}>
-            <option value="english">English audio</option>
-            <option value="all">All languages</option>
-          </select>
-        </div>
-        {(() => {
-          const visibleItems = items.filter(item => {
-            if (languageFilter === 'all') return true;
-            const organization = item.organization || {};
-            const hints = organization.languageHints || organization.audioLanguages || [];
-            return hints.some(value => /^(?:english|eng|en)$/i.test(String(value)));
-          });
-          return <><p className="ao-download-footnote">{visibleItems.length} English-tagged releases shown. Spanish-only and untagged entries stay saved; choose All languages to view them.</p>
-          <div className="ao-download-list">{visibleItems.slice(0,libraryVisibleCount).map(item => {
-          const organization = item.organization || {};
-          const release = organization.releaseName || item.name;
-          const languageHints = organization.languageHints || organization.audioLanguages || [];
-          const tags = [organization.mediaTypeLabel || 'Release', organization.year, organization.episode ? 'S' + (organization.season || 1) + ' · E' + organization.episode : null, languageHints.length ? languageHints.join(' · ') + ' tag' : null].filter(Boolean);
-          return <article className="ao-download-item" key={item.id}>
-            <div className="ao-download-item-main">
-              <div className="ao-download-item-heading"><h3>{organization.title || item.name || 'Unknown release'}</h3><span className={'ao-download-status '+statusClass(item)}>{availabilityLabel(item)}</span></div>
-              <p className="ao-download-release">{release}</p>
-              <div className="ao-download-tags">{tags.map(tag => <span key={tag}>{tag}</span>)}</div>
-              {item.availabilityMessage && <p className="ao-download-note">{item.availabilityMessage}</p>}
-              <button className="ao-download-details-toggle" type="button" onClick={() => setExpanded(expanded === item.id ? '' : item.id)}>{expanded === item.id ? 'Hide details' : 'Details'}</button>
-              {expanded === item.id && <div className="ao-download-details"><code>{item.source}</code>{typeof item.metadataReady === 'boolean' && <p>Metadata: {item.metadataReady ? 'received' : 'not received'} · Peers connected: {Number(item.connectedPeerCount) || 0} · Trackers listed: {Number(item.trackerCount) || 0}</p>}{Array.isArray(item.discoverySignals) && item.discoverySignals.length > 0 && <p>Discovery checks with no peers: {item.discoverySignals.join(', ')}</p>}{Array.isArray(item.files) && item.files.length > 0 && <ul>{item.files.slice(0, 12).map(file => <li key={file.index}>{file.name} · {formatBytes(file.size)}</li>)}</ul>}</div>}
-            </div>
-            <div className="ao-download-item-actions">
-              <button type="button" onClick={() => startDownload(item)} disabled={busy || !serviceReady}>{busy ? 'Preparing…' : 'Download'}</button>
-              <button type="button" className="is-secondary" onClick={() => checkEntries([item])} disabled={checking || autoChecking}>{checking ? 'Checking…' : 'Recheck'}</button>
-              <button type="button" className="is-quiet" onClick={() => removeEntry(item.id)} disabled={busy}>Remove</button>
-            </div>
-          </article>;
-        })}</div>{visibleItems.length > libraryVisibleCount && <button type="button" className="ao-download-toggle ao-download-show-more" onClick={() => setLibraryVisibleCount(count => count + 50)}>Show next {Math.min(50,visibleItems.length-libraryVisibleCount)} releases</button>}</>;
-        })()}
-    </section> type="button" className="ao-download-toggle ao-download-show-more" onClick={() => setLibraryVisibleCount(count => count + 50)}>Show next {Math.min(50,items.length-libraryVisibleCount)} releases</button>}
+        <>
+          <div className="ao-download-language-filter">
+            <label htmlFor="ao-language-filter">Audio language</label>
+            <select id="ao-language-filter" value={languageFilter} onChange={event => { setLanguageFilter(event.target.value); setLibraryVisibleCount(50); }}>
+              <option value="english">English audio</option>
+              <option value="all">All languages</option>
+            </select>
+          </div>
+          {(() => {
+            const visibleItems = items.filter(item => {
+              if (languageFilter === 'all') return true;
+              const organization = item.organization || {};
+              const hints = organization.languageHints || organization.audioLanguages || [];
+              return hints.some(value => /^(?:english|eng|en)$/i.test(String(value)));
+            });
+            return <>
+              <p className="ao-download-footnote">{visibleItems.length} English-tagged releases shown. Spanish-only and untagged entries stay saved; choose All languages to view them.</p>
+              <div className="ao-download-list">{visibleItems.slice(0,libraryVisibleCount).map(item => {
+                const organization = item.organization || {};
+                const release = organization.releaseName || item.name;
+                const languageHints = organization.languageHints || organization.audioLanguages || [];
+                const tags = [organization.mediaTypeLabel || 'Release', organization.year, organization.episode ? 'S' + (organization.season || 1) + ' · E' + organization.episode : null, languageHints.length ? languageHints.join(' · ') + ' tag' : null].filter(Boolean);
+                return <article className="ao-download-item" key={item.id}>
+                  <div className="ao-download-item-main">
+                    <div className="ao-download-item-heading"><h3>{organization.title || item.name || 'Unknown release'}</h3><span className={'ao-download-status '+statusClass(item)}>{availabilityLabel(item)}</span></div>
+                    <p className="ao-download-release">{release}</p>
+                    <div className="ao-download-tags">{tags.map(tag => <span key={tag}>{tag}</span>)}</div>
+                    {item.availabilityMessage && <p className="ao-download-note">{item.availabilityMessage}</p>}
+                    <button className="ao-download-details-toggle" type="button" onClick={() => setExpanded(expanded === item.id ? '' : item.id)}>{expanded === item.id ? 'Hide details' : 'Details'}</button>
+                    {expanded === item.id && <div className="ao-download-details"><code>{item.source}</code>{typeof item.metadataReady === 'boolean' && <p>Metadata: {item.metadataReady ? 'received' : 'not received'} · Peers connected: {Number(item.connectedPeerCount) || 0} · Trackers listed: {Number(item.trackerCount) || 0}</p>}{Array.isArray(item.discoverySignals) && item.discoverySignals.length > 0 && <p>Discovery checks with no peers: {item.discoverySignals.join(', ')}</p>}{Array.isArray(item.files) && item.files.length > 0 && <ul>{item.files.slice(0, 12).map(file => <li key={file.index}>{file.name} · {formatBytes(file.size)}</li>)}</ul>}</div>}
+                  </div>
+                  <div className="ao-download-item-actions">
+                    <button type="button" onClick={() => startDownload(item)} disabled={busy || !serviceReady}>{busy ? 'Preparing…' : 'Download'}</button>
+                    <button type="button" className="is-secondary" onClick={() => checkEntries([item])} disabled={checking || autoChecking}>{checking ? 'Checking…' : 'Recheck'}</button>
+                    <button type="button" className="is-quiet" onClick={() => removeEntry(item.id)} disabled={busy}>Remove</button>
+                  </div>
+                </article>;
+              })}</div>
+              {visibleItems.length > libraryVisibleCount && <button type="button" className="ao-download-toggle ao-download-show-more" onClick={() => setLibraryVisibleCount(count => count + 50)}>Show next {Math.min(50,visibleItems.length-libraryVisibleCount)} releases</button>}
+            </>;
+          })()}
+        </>)}
     </section>
     <p className="ao-download-footnote">Language labels are release-name hints, not verified audio-track data. “No peers found” means the service did not see peers during its check; it does not prove the source is permanently dead. Your imported catalogue is stored locally in this browser. My Downloads is private to your signed-in account.</p>
   </main><Footer /></>;
