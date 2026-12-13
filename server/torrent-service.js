@@ -366,7 +366,7 @@ async function handle(req, res) {
       const body = await readJson(req);
       const raw = Array.isArray(body.sources) ? body.sources.slice(0, MAX_BATCH) : [];
       if (!raw.length) return send(res, 400, { error: 'Paste one or more magnet links first.' });
-      const sources = raw.map(normalizeMagnet);
+      const sources = raw.map(normalizeTorrentMagnet);
       const results = await checkMagnets(sources);
       return send(res, 200, { results });
     }
