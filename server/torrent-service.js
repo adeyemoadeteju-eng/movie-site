@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import WebTorrent from 'webtorrent';
 import { classifyAnimeFile } from '../src/utils/anime-media-organizer.js';
 import { normalizeTorrentMagnet, torrentIdentifierFromMagnet } from './torrent-identifiers.js';
+import { mediaTypeForFilename, parseByteRange } from './http-range.js';
 
 const PORT = Number(process.env.PORT || 10000);
 const DOWNLOAD_ROOT = path.join(os.tmpdir(), 'aniorbit-torrent-downloads');
@@ -289,9 +290,19 @@ function isMediaFile(name) {
   return /\.(?:mkv|mp4|m4v|webm|avi|mov|ogv)$/i.test(String(name || ''));
 }
 
-function chooseFile(torrent, requestedEpisode, title, mediaType) {
-  const media = (torrent.files || []).filter(file => isMediaFile(file.name));
+function chooseFile(torrent, requestedEpisode, title, mediaType, requestedFileIndex) {
+  const allFiles = torrent.files || [];
+  const media = allFiles.filter(file => isMediaFile(file.name));
   if (!media.length) throw new Error('No playable video file was found in this torrent.');
+
+  if (requestedFileIndex !== undefined && requestedFileIndex !== null && requestedFileIndex !== '') {
+    const index = Number(requestedFileIndex);
+    if (!Number.isInteger(index) || index < 0 || !allFiles[index] || !isMediaFile(allFiles[index].name)) {
+      throw new Error('The selected video file is not available in this torrent. Recheck its metadata and try again.');
+    }
+    return allFiles[index];
+  }
+
   if (media.length === 1) return media[0];
   if (mediaType === 'movie') return media.slice().sort((a, b) => Number(b.length || 0) - Number(a.length || 0))[0];
 
@@ -302,10 +313,10 @@ function chooseFile(torrent, requestedEpisode, title, mediaType) {
       return Number(parsed.episode) === episode;
     });
     if (matches.length === 1) return matches[0];
-    if (matches.length > 1) throw new Error('More than one file matches that episode. Please import a release with a single matching video file.');
+    if (matches.length > 1) throw new Error('More than one file matches that episode. Select the exact file from the organized list.');
   }
 
-  throw new Error('This torrent contains multiple episodes. Use the Download button beside the exact episode so AniOrbit can select the right file.');
+  throw new Error('This torrent contains multiple episodes. Check its metadata, then choose the exact episode from the organized list.');
 }
 
 function safeFilename(value) {
@@ -325,7 +336,7 @@ function cleanupDownload(id) {
 async function startDownload(user, payload) {
   const active = [...downloads.values()].filter(job => job.userId === user.id).length;
   if (active >= MAX_ACTIVE_DOWNLOADS) {
-    const error = new Error('You already have two active downloads. Finish one before starting another.');
+    const error = new Error('You already have two active download or playback sessions. Stop one before starting another.');
     error.status = 429;
     throw error;
   }
@@ -344,7 +355,7 @@ async function startDownload(user, payload) {
     if (!torrentId) throw new Error('The magnet does not contain a valid 20-byte BitTorrent info-hash.');
     torrent = addMagnetToClient(client, source, { addUID: true });
     await waitForMetadata(torrent, METADATA_TIMEOUT_MS);
-    const file = chooseFile(torrent, payload.episode, payload.title, payload.mediaType);
+    const file = chooseFile(torrent, payload.episode, payload.title, payload.mediaType, payload.fileIndex);
     for (const other of torrent.files || []) {
       try {
         if (other === file) other.select();
@@ -365,7 +376,9 @@ async function startDownload(user, payload) {
       fileName: safeFilename(file.name),
       size: Number(file.length || 0),
       peerCount: Number(torrent.numPeers || 0),
-      downloadUrl: '/api/downloads/' + id + '/file?token=' + token
+      downloadUrl: '/api/downloads/' + id + '/file?token=' + token,
+      streamUrl: '/api/downloads/' + id + '/stream?token=' + token,
+      streamToken: token
     };
   } catch (error) {
     destroyTorrent(torrent);
@@ -393,6 +406,59 @@ async function handle(req, res) {
   }
   if (req.method === 'GET' && url.pathname === '/healthz') {
     return send(res, 200, { ok: true, service: 'AniOrbit torrent service', engine: 'server-side', activeDownloads: downloads.size });
+  }
+
+  const streamMatch = req.method === 'GET' && url.pathname.match(/^\/api\/downloads\/([a-f0-9-]+)\/stream$/i);
+  if (streamMatch) {
+    const job = downloads.get(streamMatch[1]);
+    if (!job || job.token !== url.searchParams.get('token') || job.createdAt + DOWNLOAD_LIFETIME_MS < Date.now()) {
+      return send(res, 404, { error: 'This playback session has expired. Start playback again from AniOrbit.' });
+    }
+
+    const filename = safeFilename(job.file.name);
+    const size = Number(job.file.length || 0);
+    const requestedRange = req.headers.range;
+    const range = requestedRange ? parseByteRange(requestedRange, size) : null;
+    if (requestedRange && !range) {
+      res.writeHead(416, {
+        'Content-Range': 'bytes */' + size,
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'no-store'
+      });
+      return res.end();
+    }
+
+    const headers = {
+      'Content-Type': mediaTypeForFilename(filename),
+      'Accept-Ranges': 'bytes',
+      'Content-Disposition': "inline; filename*=UTF-8''" + encodeURIComponent(filename),
+      'Cache-Control': 'no-store'
+    };
+    if (range) {
+      headers['Content-Range'] = 'bytes ' + range.start + '-' + range.end + '/' + size;
+      headers['Content-Length'] = String(range.end - range.start + 1);
+    } else {
+      headers['Content-Length'] = String(size);
+    }
+    res.writeHead(range ? 206 : 200, headers);
+
+    // Keep the torrent alive across the browser's repeated Range requests.
+    // Only this HTTP response stream closes on seek or disconnect; Stop or the
+    // two-hour expiry cleans up the underlying torrent session.
+    const stream = range
+      ? job.file.createReadStream({ start: range.start, end: range.end })
+      : job.file.createReadStream();
+    stream.on('error', error => {
+      console.warn('[torrent-stream] File read failed:', error?.message || error);
+      if (!res.headersSent) send(res, 502, { error: 'The torrent stream stopped before this section could be read.' });
+      else res.destroy();
+    });
+    req.on('aborted', () => stream.destroy());
+    res.on('close', () => {
+      if (!res.writableEnded) stream.destroy();
+    });
+    stream.pipe(res);
+    return;
   }
 
   const fileMatch = req.method === 'GET' && url.pathname.match(/^\/api\/downloads\/([a-f0-9-]+)\/file$/i);
@@ -432,10 +498,22 @@ async function handle(req, res) {
   if (!user) return send(res, 401, { error: 'Sign in to AniOrbit before using downloads.' });
 
   try {
+    const stopMatch = req.method === 'POST' && url.pathname.match(/^\/api\/downloads\/([a-f0-9-]+)\/stop$/i);
+    if (stopMatch) {
+      const body = await readJson(req);
+      const job = downloads.get(stopMatch[1]);
+      if (!job || job.userId !== user.id || job.token !== String(body.token || '')) {
+        return send(res, 404, { error: 'This playback session was not found or has already ended.' });
+      }
+      cleanupDownload(job.id);
+      return send(res, 200, { ok: true });
+    }
+
     if (req.method === 'POST' && url.pathname === '/api/torrents/check') {
       const body = await readJson(req);
-      const raw = Array.isArray(body.sources) ? body.sources.slice(0, MAX_BATCH) : [];
+      const raw = Array.isArray(body.sources) ? body.sources : [];
       if (!raw.length) return send(res, 400, { error: 'Paste one or more magnet links first.' });
+      if (raw.length > MAX_BATCH) return send(res, 400, { error: 'Availability checks are limited to 30 magnets per batch. Your full library can still hold 1,000.' });
       const sources = raw.map(normalizeTorrentMagnet);
       const results = await checkMagnets(sources);
       return send(res, 200, { results });

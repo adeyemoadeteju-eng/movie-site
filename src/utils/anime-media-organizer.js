@@ -225,12 +225,21 @@ export function organizeAnimeMedia(items = []) {
         groups.set(key, { title: classification.title, files: [] });
       }
 
+      const languageHints = Array.isArray(context.languageHints) && context.languageHints.length
+        ? context.languageHints
+        : Array.isArray(context.audioLanguages) ? context.audioLanguages : [];
       groups.get(key).files.push({
         ...file,
         torrentId: item.id,
         torrentName: item.name,
-        status: item.status,
+        status: item.availability || item.status || 'unknown',
         progress: item.progress,
+        fileIndex: Number.isInteger(Number(file.index)) ? Number(file.index) : null,
+        languageHints,
+        subtitleLanguages: Array.isArray(context.subtitleLanguages) ? context.subtitleLanguages : [],
+        mediaType: context.mediaType || null,
+        animeId: context.animeId ? String(context.animeId) : null,
+        title: classification.title,
         season: classification.season,
         episode: classification.episode,
         confidence: classification.confidence

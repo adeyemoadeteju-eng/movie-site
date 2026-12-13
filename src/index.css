@@ -2707,3 +2707,31 @@ body{background:#101113}
  .ao-download-import-actions{align-items:flex-start;flex-direction:column}
  .ao-download-import-actions button{width:100%}
 }
+
+
+/* AniOrbit organized torrent library and native stream player */
+.ao-download-player{margin-top:24px;padding:20px;border:1px solid #39354e;border-radius:9px;background:linear-gradient(145deg,#171722,#101116)}
+.ao-download-player-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px}
+.ao-download-player-heading h2{margin:6px 0 4px;color:#f1eff8;font-size:19px}
+.ao-download-player-heading p{margin:0;color:#90929e;font-size:10px;overflow-wrap:anywhere}
+.ao-download-player-heading button,.ao-download-media-row button{padding:8px 12px;border:1px solid #5a557b;border-radius:5px;background:#242333;color:#dfdcf2;font-size:10px;font-weight:700;cursor:pointer}
+.ao-download-player video{display:block;width:100%;max-height:70vh;border-radius:6px;background:#050609}
+.ao-download-player-note,.ao-download-player-error{margin:10px 0 0;color:#9698a5;font-size:10px;line-height:1.6}
+.ao-download-player-error{color:#e3aeb4}
+.ao-download-organized{margin-top:24px}
+.ao-download-group{margin-top:16px;padding-top:14px;border-top:1px solid #292b33}
+.ao-download-group-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ao-download-group-heading h3{margin:0;color:#edecf2;font-size:14px}
+.ao-download-group-heading>span{color:#90929e;font-size:10px}
+.ao-download-media-list{display:flex;flex-direction:column;margin-top:8px}
+.ao-download-media-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 0;border-top:1px solid #24262e}
+.ao-download-media-row>div{display:flex;flex-direction:column;gap:5px;min-width:0}
+.ao-download-media-row strong{color:#d8d7e1;font-size:10px}
+.ao-download-media-row small{color:#898c97;font-size:9px;line-height:1.5;overflow-wrap:anywhere}
+.ao-download-media-row button:disabled{opacity:.4;cursor:not-allowed}
+@media(max-width:760px){
+ .ao-download-player{padding:14px}
+ .ao-download-player-heading{align-items:flex-start;flex-direction:column}
+ .ao-download-media-row{align-items:flex-start}
+ .ao-download-media-row button{flex:none}
+}

@@ -2,6 +2,37 @@ import { classifyTorrentSource } from './anime-media-organizer.js';
 
 export const TORRENT_LIBRARY_KEY = 'aniorbit-torrent-library-v1';
 const LEGACY_LIBRARY_KEY = 'aniorbit-webtorrent-queue-v1';
+export const MAX_TORRENT_LIBRARY_SIZE = 1000;
+
+function base32BtihToHex(value) {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz234567';
+  let accumulator = 0;
+  let bits = 0;
+  let hex = '';
+  for (const character of String(value || '').toLowerCase()) {
+    const digit = alphabet.indexOf(character);
+    if (digit < 0) return '';
+    accumulator = (accumulator << 5) | digit;
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      hex += ((accumulator >> bits) & 255).toString(16).padStart(2, '0');
+      accumulator &= (1 << bits) - 1;
+    }
+  }
+  return bits === 0 && hex.length === 40 ? hex : '';
+}
+
+function torrentInfoHash(source) {
+  try {
+    const topic = new URL(source).searchParams.getAll('xt').find(value => /^urn:btih:/i.test(value));
+    if (!topic) return '';
+    const value = topic.slice('urn:btih:'.length);
+    return /^[a-f0-9]{40}$/i.test(value) ? value.toLowerCase() : base32BtihToHex(value);
+  } catch {
+    return '';
+  }
+}
 
 export function normalizeTorrentSource(value) {
   const raw = String(value || '').trim();
@@ -34,9 +65,8 @@ export function parseTorrentBatch(value) {
     const candidate = match[1].replace(/[),;.!]+$/g, '');
     const source = normalizeTorrentSource(candidate);
     if (!source) continue;
-    const hash = new URL(source).searchParams.getAll('xt')
-      .find(value => /^urn:btih:/i.test(value));
-    if (hash && !entries.has(hash.toLowerCase())) entries.set(hash.toLowerCase(), source);
+    const hash = torrentInfoHash(source);
+    if (hash && !entries.has(hash) && entries.size < MAX_TORRENT_LIBRARY_SIZE) entries.set(hash, source);
   }
   return [...entries.values()];
 }
@@ -189,13 +219,8 @@ export function queueTorrentSource(value, label, organization = {}) {
   try {
     const queue = readTorrentLibrary();
     const parsed = classifyTorrentSource(source);
-    const hash = new URL(source).searchParams.getAll('xt').find(value => /^urn:btih:/i.test(value));
-    const existing = queue.find(item => {
-      try {
-        const itemHash = new URL(item.source).searchParams.getAll('xt').find(value => /^urn:btih:/i.test(value));
-        return itemHash && hash && itemHash.toLowerCase() === hash.toLowerCase();
-      } catch { return false; }
-    });
+    const hash = torrentInfoHash(source);
+    const existing = queue.find(item => torrentInfoHash(item.source) === hash && hash);
 
     const context = {
       ...parsed,
@@ -207,12 +232,13 @@ export function queueTorrentSource(value, label, organization = {}) {
     };
 
     if (existing) {
-      existing.name = String(label || existing.name || context.title).trim().slice(0, 180);
-      existing.organization = { ...context, ...(existing.organization || {}) };
-      if (organization.animeId) existing.organization.animeId = String(organization.animeId);
-      if (organization.episode) existing.organization.episode = Number(organization.episode);
-      saveTorrentLibrary(queue);
+      // Preserve the original entry. A separate-language release with a
+      // different info-hash is not a duplicate and remains selectable.
       return { ok: true, duplicate: true, entry: existing };
+    }
+
+    if (queue.length >= MAX_TORRENT_LIBRARY_SIZE) {
+      return { ok: false, reason: 'Your AniOrbit library is full (1,000 torrents). Remove an item before adding more.' };
     }
 
     const entry = {

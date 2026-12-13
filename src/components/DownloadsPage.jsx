@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { classifyTorrentSource } from '../utils/anime-media-organizer.js';
+import { classifyTorrentSource, organizeAnimeMedia } from '../utils/anime-media-organizer.js';
 import {
   parseTorrentBatch,
   readTorrentLibrary,
@@ -67,9 +67,16 @@ export default function DownloadsPage({ Header, Footer }) {
   const [serviceReady, setServiceReady] = useState(null);
   const [serviceCheckKey, setServiceCheckKey] = useState(0);
   const [expanded, setExpanded] = useState('');
+  const [activePlayer, setActivePlayer] = useState(null);
+  const [playerBusy, setPlayerBusy] = useState(false);
+  const [playerError, setPlayerError] = useState('');
   const autoStarted = useRef(false);
   const autoDownloadId = searchParams.get('autodownload');
   const parsedCount = useMemo(() => parseTorrentBatch(pasted).length, [pasted]);
+  const organizedGroups = useMemo(() => organizeAnimeMedia(items), [items]);
+  const uncheckedCount = useMemo(() => items.filter(item =>
+    !item.checkedAt || ['unknown', 'checking', 'error', 'unreachable'].includes(item.availability || 'unknown')
+  ).length, [items]);
 
   const refreshItems = useCallback(() => setItems(readTorrentLibrary()), []);
 
@@ -168,18 +175,27 @@ export default function DownloadsPage({ Header, Footer }) {
 
   const checkEntries = useCallback(async (entries) => {
     if (!entries.length) return;
+    const requested = entries.length === 1
+      ? entries
+      : entries.filter(item => !item.checkedAt || ['unknown', 'checking', 'error', 'unreachable'].includes(item.availability || 'unknown'));
+    if (!requested.length) {
+      setMessage('All saved magnets have already been checked. Use Recheck on an individual release to refresh it.');
+      setMessageError(false);
+      return;
+    }
+    const batch = requested.slice(0, 30);
     setChecking(true);
     setMessageError(false);
-    const sources = new Set(entries.map(item => item.source));
+    const sources = new Set(batch.map(item => item.source));
     const pending = readTorrentLibrary().map(item => sources.has(item.source)
       ? { ...item, availability: 'checking', availabilityMessage: '' }
       : item);
     saveTorrentLibrary(pending);
     setItems(pending);
-    setMessage('Checking availability in parallel…');
+    setMessage('Checking ' + batch.length + ' magnet' + (batch.length === 1 ? '' : 's') + '…');
     try {
-      const result = await requestApi('/api/torrents/check', { sources: entries.map(item => item.source) });
-      const bySource = new Map(entries.map((entry, index) => [
+      const result = await requestApi('/api/torrents/check', { sources: batch.map(item => item.source) });
+      const bySource = new Map(batch.map((entry, index) => [
         entry.source,
         result.results?.[index] || { status: 'error', message: 'No result returned.' }
       ]));
@@ -208,14 +224,15 @@ export default function DownloadsPage({ Header, Footer }) {
       const metadataNoPeers = results.filter(item => item?.status === 'no-peers').length;
       const metadataMissing = results.filter(item => item?.status === 'unreachable').length;
       const failed = results.filter(item => item?.status === 'error').length;
-      setMessage(withPeers + ' with peers · ' + metadataNoPeers + ' metadata found but no peers · ' + metadataMissing + ' metadata not received · ' + failed + ' checks failed. A failed metadata lookup does not prove a torrent is permanently unavailable.');
+      const remaining = Math.max(0, requested.length - batch.length);
+      setMessage(batch.length + ' checked · ' + withPeers + ' with peers · ' + metadataNoPeers + ' metadata found but no peers · ' + metadataMissing + ' metadata not received · ' + failed + ' failed.' + (remaining ? ' ' + remaining + ' unchecked magnets remain; press Check next 30 again.' : ''));
     } catch (error) {
       const updated = readTorrentLibrary().map(item => sources.has(item.source)
         ? { ...item, availability: 'error', availabilityMessage: error.message || 'Availability check failed.' }
         : item);
       saveTorrentLibrary(updated);
       setItems(updated);
-      setMessage(error.message || 'Availability checks could not be completed.');
+      setMessage(error.message || 'Availability checks could not be completed. Your saved catalogue is unchanged.');
       setMessageError(true);
     } finally {
       setChecking(false);
@@ -228,8 +245,8 @@ export default function DownloadsPage({ Header, Footer }) {
     input.value = '';
     if (!files.length) return;
     const totalBytes = files.reduce((sum, file) => sum + Number(file.size || 0), 0);
-    if (totalBytes > 2 * 1024 * 1024) {
-      setMessage('The selected text files are larger than 2 MB. Split the list into smaller files and try again.');
+    if (totalBytes > 10 * 1024 * 1024) {
+      setMessage('The selected text files are larger than 10 MB. Split the list into smaller files and try again.');
       setMessageError(true);
       return;
     }
@@ -258,31 +275,35 @@ export default function DownloadsPage({ Header, Footer }) {
       setMessageError(true);
       return;
     }
-    if (sources.length > 30) {
-      setMessage('This import contains ' + sources.length + ' magnets. Import up to 30 at a time.');
-      setMessageError(true);
-      return;
-    }
     const added = [];
     let duplicates = 0;
+    let rejected = 0;
     for (const source of sources) {
       const parsed = classifyTorrentSource(source);
       const saved = queueTorrentSource(source, parsed.title || parsed.releaseName, {
         ...parsed,
         languageHints: parsed.audioLanguages || []
       });
-      if (saved.ok && saved.duplicate) duplicates += 1;
-      else if (saved.ok) added.push(saved.entry);
+      if (!saved.ok) rejected += 1;
+      else if (saved.duplicate) duplicates += 1;
+      else added.push(saved.entry);
     }
     setPasted('');
     refreshItems();
     setMessageError(false);
-    setMessage(added.length + ' new magnet' + (added.length === 1 ? '' : 's') + ' saved' + (duplicates ? ' · ' + duplicates + ' already in your catalogue' : '') + '.');
-    if (added.length && session) {
-      // Do not make import wait for peer checks; the saved catalogue is usable immediately.
+    const summary = added.length + ' new magnet' + (added.length === 1 ? '' : 's') + ' saved'
+      + (duplicates ? ' · ' + duplicates + ' same-info-hash duplicate' + (duplicates === 1 ? '' : 's') + ' skipped' : '')
+      + (rejected ? ' · ' + rejected + ' could not be added (library limit or storage)' : '')
+      + '. Different language releases are kept when they are separate torrents.';
+    if (added.length && session && added.length <= 30) {
+      setMessage(summary + ' Checking the new entries…');
       void checkEntries(added);
-    } else if (added.length) {
-      setMessage(added.length + ' new magnets saved. Sign in to check peer availability.');
+    } else if (added.length > 30) {
+      setMessage(summary + ' Use Check next 30 to check availability in safe batches.');
+    } else if (added.length && !session) {
+      setMessage(summary + '. Sign in to check peer availability.');
+    } else {
+      setMessage(summary);
     }
   }, [pasted, refreshItems, checkEntries, session]);
 
@@ -316,6 +337,52 @@ export default function DownloadsPage({ Header, Footer }) {
       setBusy(false);
     }
   }, [busy, requestApi, refreshItems]);
+
+  const playFile = useCallback(async (file) => {
+    if (!file || playerBusy) return;
+    const torrentItem = readTorrentLibrary().find(item => item.id === file.torrentId);
+    if (!torrentItem) {
+      setMessage('That torrent is no longer in your library. Recheck the release and try again.');
+      setMessageError(true);
+      return;
+    }
+    setPlayerBusy(true);
+    setPlayerError('');
+    setMessage('Preparing the video stream and selecting the exact file…');
+    try {
+      const organization = torrentItem.organization || {};
+      const result = await requestApi('/api/downloads', {
+        source: torrentItem.source,
+        title: file.title || organization.title || torrentItem.name,
+        episode: Number(file.episode) || Number(organization.episode) || null,
+        fileIndex: Number(file.fileIndex ?? file.index),
+        mediaType: file.mediaType || organization.mediaType || null
+      });
+      setActivePlayer({
+        id: result.id,
+        token: result.streamToken,
+        src: TORRENT_API + result.streamUrl,
+        title: file.title || organization.title || torrentItem.name,
+        fileName: result.fileName
+      });
+      setMessage('Stream prepared: ' + result.fileName + ' · ' + formatBytes(result.size) + '. Use the player controls to seek.');
+      setMessageError(false);
+    } catch (error) {
+      setMessage(error.message || 'The video stream could not be started.');
+      setMessageError(true);
+    } finally {
+      setPlayerBusy(false);
+    }
+  }, [playerBusy, requestApi]);
+
+  const closePlayer = useCallback(() => {
+    const current = activePlayer;
+    setActivePlayer(null);
+    setPlayerError('');
+    if (current?.id && current?.token) {
+      requestApi('/api/downloads/' + current.id + '/stop', { token: current.token }).catch(() => {});
+    }
+  }, [activePlayer, requestApi]);
 
   useEffect(() => {
     if (!autoDownloadId || !authReady || autoStarted.current) return;
@@ -351,15 +418,33 @@ export default function DownloadsPage({ Header, Footer }) {
           Add .txt files
           <input type="file" accept=".txt,text/plain" multiple aria-label="Add magnet text files" onChange={loadTextFiles} />
         </label>
-        <span>Text files are read on this device · maximum 2 MB total</span>
+        <span>Text files are read on this device · maximum 10 MB total</span>
       </div>
-      <div className="ao-download-import-actions"><span>Up to 30 magnets per import · checks run separately</span><button type="button" onClick={() => importBatch()} disabled={!parsedCount || checking}>Import {parsedCount || ''} magnet{parsedCount === 1 ? '' : 's'}</button></div>
+      <div className="ao-download-import-actions"><span>Up to 1,000 unique magnets in your library · checks run 30 at a time</span><button type="button" onClick={() => importBatch()} disabled={!parsedCount || checking}>Import {parsedCount || ''} magnet{parsedCount === 1 ? '' : 's'}</button></div>
     </section>
 
     {message && <p className={'ao-download-message'+(messageError ? ' is-error' : '')} role="status">{message}</p>}
 
+    {activePlayer && <section className="ao-download-player">
+      <div className="ao-download-player-heading"><div><span className="ao-download-kicker">ANIORBIT STREAM PLAYER</span><h2>{activePlayer.title}</h2><p>{activePlayer.fileName}</p></div><button type="button" onClick={closePlayer}>Stop playback</button></div>
+      <video key={activePlayer.id} controls playsInline preload="metadata" crossOrigin="anonymous" src={activePlayer.src} onError={() => setPlayerError('This browser may not support this video container or codec. MP4 (H.264/AAC) and WebM are the safest browser formats; use Download or choose a compatible file if playback is unavailable.')} />
+      {playerError && <p className="ao-download-player-error" role="alert">{playerError}</p>}
+      <p className="ao-download-player-note">Video is streamed from the torrent with HTTP byte-range support, so seeking does not stop the torrent session. MKV and some HEVC files may still need a compatible player.</p>
+    </section>}
+
+    {organizedGroups.length > 0 && <section className="ao-download-library ao-download-organized">
+      <div className="ao-download-section-title"><div><span className="ao-download-kicker">AUTOMATIC FILE SORTING</span><h2>Organized titles</h2></div><span>{organizedGroups.length} title{organizedGroups.length === 1 ? '' : 's'} · {organizedGroups.reduce((sum, group) => sum + group.files.length, 0)} video files</span></div>
+      {organizedGroups.map(group => <article className="ao-download-group" key={group.title.toLowerCase()}>
+        <div className="ao-download-group-heading"><h3>{group.title}</h3><span>{group.files.length} file{group.files.length === 1 ? '' : 's'}</span></div>
+        <div className="ao-download-media-list">{group.files.map(file => <div className="ao-download-media-row" key={file.torrentId + ':' + String(file.fileIndex ?? file.index) + ':' + file.name}>
+          <div><strong>{file.season || file.episode ? 'Season ' + (file.season || 1) + ' · Episode ' + (file.episode || '?') : file.name}</strong><small>{file.name} · {(file.languageHints || []).join(' / ') || 'Language not tagged'} · {formatBytes(file.size)}</small></div>
+          <button type="button" onClick={() => playFile(file)} disabled={!serviceReady || playerBusy || (file.fileIndex === null && file.index === undefined)}>{playerBusy ? 'Preparing…' : 'Play'}</button>
+        </div>)}</div>
+      </article>)}
+    </section>}
+
     <section className="ao-download-library">
-      <div className="ao-download-section-title"><div><span className="ao-download-kicker">SAVED IN THIS BROWSER</span><h2>Imported catalogue</h2></div><div className="ao-download-library-actions"><span>{items.length} saved</span><button type="button" onClick={() => checkEntries(items)} disabled={!items.length || checking}>{checking ? 'Checking…' : 'Check all'}</button></div></div>
+      <div className="ao-download-section-title"><div><span className="ao-download-kicker">SAVED IN THIS BROWSER</span><h2>Imported catalogue</h2></div><div className="ao-download-library-actions"><span>{items.length} / 1,000 saved · {uncheckedCount} unchecked</span><button type="button" onClick={() => checkEntries(items)} disabled={!uncheckedCount || checking}>{checking ? 'Checking…' : 'Check next 30'}</button></div></div>
       {!items.length ? <div className="ao-download-empty"><span>↓</span><h3>Your catalogue is empty</h3><p>Paste your magnet links above to build your private download library.</p></div> :
         <div className="ao-download-list">{items.map(item => {
           const organization = item.organization || {};

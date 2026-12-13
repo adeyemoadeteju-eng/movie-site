@@ -24,6 +24,7 @@ function isTVBrowser(){
  return typeof navigator!=='undefined'&&/(Tizen|SMART-TV|SmartTV|WebOS|Web0S|NetCast|HbbTV)/i.test(String(navigator.userAgent||''));
 }
 const ANIVEXA_API=(import.meta.env.VITE_ANIVEXA_API_URL||'https://anivexa-api-ypbr.onrender.com').replace(/\/+$/,'');
+const TORRENT_API=(import.meta.env.VITE_TORRENT_SERVICE_URL||'https://torrent-ntdm.onrender.com').replace(/\/+$/,'');
 const ANIVEXA_PROVIDER_ORDER=['anipm','reanime','anikoto','animegg','anizone','aniwaves','kaa','senshi','animedunya','animeonsen','mkissa','animenosub'];
 const API_WARMUP_KEY='aniorbit-api-warmup-v1';
 const API_WARMUP_INTERVAL=5*60*1000;
@@ -107,14 +108,15 @@ function ApiWarmup(){
    try{last=Number(localStorage.getItem(API_WARMUP_KEY)||0)}catch{}
    if(now-last<API_WARMUP_INTERVAL)return;
    try{localStorage.setItem(API_WARMUP_KEY,String(now))}catch{}
-   fetch(API+'/healthz',{method:'GET',mode:'no-cors',cache:'no-store',keepalive:true}).catch(()=>{});
-   fetch(ANIVEXA_API+'/',{method:'GET',mode:'no-cors',cache:'no-store',keepalive:true}).catch(()=>{});
+   [API+'/healthz',ANIVEXA_API+'/',TORRENT_API+'/healthz'].forEach(url=>{
+    fetch(url,{method:'GET',mode:'no-cors',cache:'no-store',keepalive:true}).catch(()=>{});
+   });
   };
+  // A site visit wakes the free Render instance. No recurring keepalive is run.
   ping();
-  const timer=window.setInterval(ping,API_WARMUP_INTERVAL);
   const onVisibility=()=>{if(document.visibilityState==='visible')ping()};
   document.addEventListener('visibilitychange',onVisibility);
-  return()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',onVisibility)};
+  return()=>document.removeEventListener('visibilitychange',onVisibility);
  },[]);
  return null;
 }
