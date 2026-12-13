@@ -189,12 +189,12 @@ test('Downloads page restores the saved private catalogue', async ({ page }) => 
       }
     }]));
   });
-  await page.route('https://torrent.onrender.com/healthz', route => route.fulfill({
+  await page.route('https://torrent-ntdm.onrender.com/healthz', route => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true })
   }));
   await page.goto('/movie-site/#/downloads');
   await expect(page.getByRole('heading', { name: 'Downloads' })).toBeVisible();
-  await expect(page.getByText('Sample Anime', { exact: false })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sample Anime' })).toBeVisible();
   await expect(page.getByText('No peers found')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Check all' })).toBeEnabled();
   expect(pageErrors).toEqual([]);
