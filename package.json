@@ -32,5 +32,8 @@
     "@babel/core": "7.28.5",
     "@babel/parser": "7.28.5",
     "rollup": "4.34.8"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
