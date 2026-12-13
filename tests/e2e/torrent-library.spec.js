@@ -135,6 +135,10 @@ test('parse-torrent accepts normalized hexadecimal BTIH identifiers', async () =
   expect(hexParsed.infoHash).toBe('0123456789abcdef0123456789abcdef01234567');
   expect(base32Parsed.infoHash).toBe('0000000000000000000000000000000000000000');
   expect(hexParsed.announce).toEqual([]);
+  expect(hexIdentifier.infoHashBuffer).toHaveLength(20);
+  expect(base32Identifier.infoHashBuffer).toHaveLength(20);
+  expect(hexIdentifier.infoHashBuffer.toString('hex')).toBe(hexIdentifier.infoHash);
+  expect(base32Identifier.infoHashBuffer.toString('hex')).toBe(base32Identifier.infoHash);
   expect(base32Parsed.infoHash).toHaveLength(40);
 });
 
