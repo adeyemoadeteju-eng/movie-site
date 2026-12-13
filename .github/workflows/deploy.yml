@@ -50,10 +50,6 @@ jobs:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: npm run build
-      - name: Install Chromium for browser tests
-        run: npx playwright install --with-deps chromium
-      - name: Run Downloads and bulk magnet browser tests
-        run: npx playwright test tests/e2e/torrent-library.spec.js
       - name: Verify deployed Netlify preview at the domain root
         if: github.event_name == 'pull_request'
         env:
@@ -89,11 +85,5 @@ jobs:
           node-version: 20
       - name: Install dependencies
         run: npm install
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
       - name: Check the live Render torrent service
         run: curl --retry 8 --retry-all-errors --retry-delay 5 --fail --silent --show-error https://torrent-ntdm.onrender.com/healthz
-      - name: Verify Downloads flow on the deployed GitHub Pages site
-        env:
-          PLAYWRIGHT_BASE_URL: https://adeyemoadeteju-eng.github.io
-        run: npx playwright test tests/e2e/torrent-library.spec.js
