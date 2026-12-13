@@ -24,8 +24,8 @@ function formatBytes(value) {
 function availabilityLabel(item) {
   const status = item.availability || 'unknown';
   if (status === 'online') return (Number(item.peerCount) || 0) + ' peer' + (Number(item.peerCount) === 1 ? '' : 's') + ' found';
-  if (status === 'no-peers') return 'No peers found';
-  if (status === 'unreachable') return 'No metadata response';
+  if (status === 'no-peers') return 'Metadata found · no peers';
+  if (status === 'unreachable') return 'Metadata not received';
   if (status === 'error') return 'Check failed';
   if (status === 'checking') return 'Checking availability…';
   return 'Not checked yet';
@@ -193,6 +193,10 @@ export default function DownloadsPage({ Header, Footer }) {
           peerCount: Number(status.peerCount) || 0,
           progress: Number(status.progress) || 0,
           files: Array.isArray(status.files) ? status.files : item.files || [],
+          metadataReady: typeof status.metadataReady === 'boolean' ? status.metadataReady : item.metadataReady,
+          connectedPeerCount: Number(status.connectedPeerCount) || 0,
+          trackerCount: Number(status.trackerCount) || 0,
+          discoverySignals: Array.isArray(status.discoverySignals) ? status.discoverySignals : [],
           availabilityMessage: status.message || '',
           checkedAt: status.checkedAt || new Date().toISOString()
         };
@@ -200,10 +204,11 @@ export default function DownloadsPage({ Header, Footer }) {
       saveTorrentLibrary(updated);
       setItems(updated);
       const results = result.results || [];
-      const online = results.filter(item => item?.status === 'online').length;
-      const unavailable = results.filter(item => ['no-peers', 'unreachable'].includes(item?.status)).length;
+      const withPeers = results.filter(item => item?.status === 'online').length;
+      const metadataNoPeers = results.filter(item => item?.status === 'no-peers').length;
+      const metadataMissing = results.filter(item => item?.status === 'unreachable').length;
       const failed = results.filter(item => item?.status === 'error').length;
-      setMessage(online + ' responding · ' + unavailable + ' with no peers/metadata · ' + failed + ' checks failed. No response does not prove a torrent is permanently dead.');
+      setMessage(withPeers + ' with peers · ' + metadataNoPeers + ' metadata found but no peers · ' + metadataMissing + ' metadata not received · ' + failed + ' checks failed. A failed metadata lookup does not prove a torrent is permanently unavailable.');
     } catch (error) {
       const updated = readTorrentLibrary().map(item => sources.has(item.source)
         ? { ...item, availability: 'error', availabilityMessage: error.message || 'Availability check failed.' }
@@ -368,7 +373,7 @@ export default function DownloadsPage({ Header, Footer }) {
               <div className="ao-download-tags">{tags.map(tag => <span key={tag}>{tag}</span>)}</div>
               {item.availabilityMessage && <p className="ao-download-note">{item.availabilityMessage}</p>}
               <button className="ao-download-details-toggle" type="button" onClick={() => setExpanded(expanded === item.id ? '' : item.id)}>{expanded === item.id ? 'Hide details' : 'Details'}</button>
-              {expanded === item.id && <div className="ao-download-details"><code>{item.source}</code>{Array.isArray(item.files) && item.files.length > 0 && <ul>{item.files.slice(0, 12).map(file => <li key={file.index}>{file.name} · {formatBytes(file.size)}</li>)}</ul>}</div>}
+              {expanded === item.id && <div className="ao-download-details"><code>{item.source}</code>{typeof item.metadataReady === 'boolean' && <p>Metadata: {item.metadataReady ? 'received' : 'not received'} · Peers connected: {Number(item.connectedPeerCount) || 0} · Trackers listed: {Number(item.trackerCount) || 0}</p>}{Array.isArray(item.discoverySignals) && item.discoverySignals.length > 0 && <p>Discovery checks with no peers: {item.discoverySignals.join(', ')}</p>}{Array.isArray(item.files) && item.files.length > 0 && <ul>{item.files.slice(0, 12).map(file => <li key={file.index}>{file.name} · {formatBytes(file.size)}</li>)}</ul>}</div>}
             </div>
             <div className="ao-download-item-actions">
               <button type="button" onClick={() => startDownload(item)} disabled={busy || !serviceReady}>{busy ? 'Preparing…' : 'Download'}</button>
