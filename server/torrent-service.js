@@ -15,8 +15,9 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 const MAX_BODY_BYTES = 1_000_000;
 const MAX_BATCH = 30;
-const CHECK_TIMEOUT_MS = 6_500;
-const CHECK_SETTLE_MS = 1_000;
+const CHECK_TIMEOUT_MS = 12_000;
+const CHECK_SETTLE_MS = 1_800;
+const MAX_PEER_CONNECTIONS = 20;
 const METADATA_TIMEOUT_MS = 120_000;
 const DOWNLOAD_LIFETIME_MS = 2 * 60 * 60 * 1000;
 const MAX_ACTIVE_DOWNLOADS = 2;
@@ -132,56 +133,88 @@ function destroyTorrent(torrent) {
   }
 }
 
+function createTorrentClient() {
+  const client = new WebTorrent({
+    maxConns: MAX_PEER_CONNECTIONS,
+    tracker: true,
+    dht: true,
+    utPex: true,
+    lsd: false,
+    natUpnp: false,
+    natPmp: false
+  });
+  client.on('error', error => {
+    console.warn('[torrent-engine] WebTorrent client error:', error?.message || error);
+  });
+  return client;
+}
+
+// WebTorrent officially accepts an info-hash string plus announce/urlList
+// options. This avoids manufacturing an incomplete parse-torrent object.
+function addMagnetToClient(client, source, options = {}) {
+  const torrentId = torrentIdentifierFromMagnet(source);
+  if (!torrentId) throw new Error('The magnet does not contain a valid 20-byte BitTorrent info-hash.');
+  return client.add(torrentId.infoHash, {
+    announce: torrentId.announce,
+    urlList: torrentId.urlList,
+    path: DOWNLOAD_ROOT,
+    maxWebConns: 4,
+    ...options
+  });
+}
+
 function waitForMetadata(torrent, timeoutMs) {
   return new Promise((resolve, reject) => {
     let settled = false;
-    const finish = (error) => {
+    const finish = error => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      torrent.removeListener('metadata', onMetadata);
       torrent.removeListener('ready', onReady);
       torrent.removeListener('error', onError);
       error ? reject(error) : resolve(torrent);
     };
+    const onMetadata = () => finish();
     const onReady = () => finish();
     const onError = error => finish(error);
-    const timer = setTimeout(() => finish(new Error('Torrent metadata was not found in time.')), timeoutMs);
+    const timer = setTimeout(() => finish(new Error('Metadata was not received before the check timed out.')), timeoutMs);
+    torrent.once('metadata', onMetadata);
     torrent.once('ready', onReady);
     torrent.once('error', onError);
-    if (torrent.ready) finish();
+    if (torrent.ready || (Array.isArray(torrent.files) && torrent.files.length > 0)) finish();
   });
 }
 
 async function checkMagnets(sources) {
-  // One WebTorrent client per batch avoids repeatedly booting DHT/tracker
-  // connections for every magnet in the same import.
-  const client = new WebTorrent();
-  client.on('error', error => {
-    console.warn('[torrent-check] WebTorrent client error:', error?.message || error);
-  });
+  // Share one DHT/tracker client across the batch. Disable UPnP/NAT-PMP on
+  // hosted infrastructure and cap connections to keep checks predictable.
+  const client = createTorrentClient();
   const entries = sources.map(source => {
     const normalized = normalizeTorrentMagnet(source);
     if (!normalized) {
       return { result: { status: 'error', peerCount: 0, message: 'Invalid magnet link.' } };
     }
     try {
-      const torrentId = torrentIdentifierFromMagnet(normalized);
-      if (!torrentId) {
-        return { result: { status: 'error', peerCount: 0, message: 'The magnet does not contain a valid 20-byte BitTorrent info-hash.' } };
-      }
-      // Give WebTorrent an already-parsed identifier with the 20-byte hash
-      // buffer so it never needs to decode the original magnet URI.
-      return {
-        torrent: client.add({
-          // WebTorrent 2.5 expects infoHash as a 20-byte Uint8Array on
-          // its parsed-object path. parse-torrent 11 returns a hex string
-          // for magnet identifiers, which causes arr2hex(undefined) in
-          // mixed dependency trees. Build the parsed identifier explicitly.
-          infoHashBuffer: Buffer.from(torrentId.infoHash, 'hex'),
-          announce: torrentId.announce,
-          urlList: torrentId.urlList
-        }, { path: DOWNLOAD_ROOT })
+      const torrent = addMagnetToClient(client, normalized, { deselect: true });
+      const entry = {
+        torrent,
+        connectedPeerCount: 0,
+        noPeerSources: new Set(),
+        trackerCount: torrent.announce?.length || 0
       };
+      torrent.on('wire', () => { entry.connectedPeerCount += 1; });
+      torrent.on('noPeers', sourceType => {
+        if (typeof sourceType === 'string') entry.noPeerSources.add(sourceType);
+      });
+      torrent.on('warning', error => {
+        console.warn('[torrent-check] Torrent warning:', error?.message || error);
+      });
+      torrent.on('error', error => {
+        entry.error = error;
+        console.warn('[torrent-check] Torrent error:', error?.message || error);
+      });
+      return entry;
     } catch (error) {
       return { result: { status: 'error', peerCount: 0, message: error.message || 'The magnet could not be checked.' } };
     }
@@ -198,29 +231,43 @@ async function checkMagnets(sources) {
       }
     }));
 
-    // Give newly discovered peers a brief moment to finish their handshakes.
+    // A short grace period lets peer discovery and handshakes settle after
+    // metadata arrives. Metadata and connected peers remain separate signals.
     await new Promise(resolve => setTimeout(resolve, CHECK_SETTLE_MS));
 
     return entries.map(entry => {
       if (entry.result) return entry.result;
       const torrent = entry.torrent;
       const peerCount = Number(torrent.numPeers || 0);
+      const connectedPeerCount = Math.max(peerCount, entry.connectedPeerCount);
+      const common = {
+        peerCount: connectedPeerCount,
+        connectedPeerCount: entry.connectedPeerCount,
+        trackerCount: entry.trackerCount,
+        discoverySignals: [...entry.noPeerSources],
+        checkedAt: new Date().toISOString()
+      };
+
       if (!entry.metadataReady) {
         return {
+          ...common,
           status: 'unreachable',
-          peerCount,
-          message: 'No metadata response within 6.5 seconds. This does not prove the torrent is permanently dead.',
-          checkedAt: new Date().toISOString()
+          metadataReady: false,
+          message: entry.error?.message || 'No peer supplied torrent metadata during this check. This does not prove the torrent is permanently unavailable.'
         };
       }
+
       return {
-        status: peerCount > 0 ? 'online' : 'no-peers',
-        peerCount,
+        ...common,
+        status: connectedPeerCount > 0 ? 'online' : 'no-peers',
+        metadataReady: true,
         progress: Number(torrent.progress || 0),
         files: (torrent.files || []).slice(0, 80).map((file, index) => ({
           index, name: String(file.name || '').slice(0, 260), size: Number(file.length || 0)
         })),
-        checkedAt: new Date().toISOString()
+        message: connectedPeerCount > 0
+          ? 'Torrent metadata found and peers connected.'
+          : 'Torrent metadata found, but no peers connected during this check.'
       };
     });
   } finally {
@@ -280,19 +327,12 @@ async function startDownload(user, payload) {
     throw error;
   }
 
-  const client = new WebTorrent();
-  client.on('error', error => {
-    console.warn('[torrent-download] WebTorrent client error:', error?.message || error);
-  });
+  const client = createTorrentClient();
   let torrent;
   try {
     const torrentId = torrentIdentifierFromMagnet(source);
     if (!torrentId) throw new Error('The magnet does not contain a valid 20-byte BitTorrent info-hash.');
-    torrent = client.add({
-      infoHashBuffer: Buffer.from(torrentId.infoHash, 'hex'),
-      announce: torrentId.announce,
-      urlList: torrentId.urlList
-    }, { path: DOWNLOAD_ROOT });
+    torrent = addMagnetToClient(client, source, { addUID: true });
     await waitForMetadata(torrent, METADATA_TIMEOUT_MS);
     const file = chooseFile(torrent, payload.episode, payload.title, payload.mediaType);
     for (const other of torrent.files || []) {
