@@ -27,6 +27,12 @@ const downloads = new Map();
 
 fs.mkdirSync(DOWNLOAD_ROOT, { recursive: true });
 
+// WebTorrent's internal torrent-ID parser can reject malformed metadata
+// asynchronously. Log it without allowing one bad source to terminate the API.
+process.on('unhandledRejection', error => {
+  console.error('[torrent-service] Unhandled torrent operation rejection:', error?.stack || error);
+});
+
 function send(res, status, payload, extraHeaders = {}) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
