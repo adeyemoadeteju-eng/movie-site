@@ -74,13 +74,16 @@ export default function DownloadsPage({ Header, Footer }) {
   const [serviceReady, setServiceReady] = useState(null);
   const [serviceCheckKey, setServiceCheckKey] = useState(0);
   const [expanded, setExpanded] = useState('');
+  const [showLibrary, setShowLibrary] = useState(false);
+  const [showOrganized, setShowOrganized] = useState(false);
+  const [libraryVisibleCount, setLibraryVisibleCount] = useState(50);
   const [activePlayer, setActivePlayer] = useState(null);
   const [playerBusy, setPlayerBusy] = useState(false);
   const [playerError, setPlayerError] = useState('');
   const autoStarted = useRef(false);
   const autoDownloadId = searchParams.get('autodownload');
   const parsedCount = useMemo(() => parseTorrentBatch(pasted).length, [pasted]);
-  const organizedGroups = useMemo(() => organizeAnimeMedia(items), [items]);
+  const organizedGroups = useMemo(() => showOrganized ? organizeAnimeMedia(items) : [], [items, showOrganized]);
   const uncheckedCount = useMemo(() => items.filter(item =>
     !item.checkedAt || ['unknown', 'checking', 'error', 'unreachable'].includes(item.availability || 'unknown')
   ).length, [items]);
@@ -279,15 +282,6 @@ export default function DownloadsPage({ Header, Footer }) {
         files,
         refreshItems,
         onProgress: progress => setImportProgress(progress),
-        checkEntries: session ? async (pending, file, index) => {
-          setAutoChecking(true);
-          setMessage('TXT ' + (index + 1) + ' of ' + files.length + ': checking ' + pending.length + ' magnet' + (pending.length === 1 ? '' : 's') + ' from ' + file.name + '…');
-          try {
-            return await checkEntries(pending);
-          } finally {
-            setAutoChecking(false);
-          }
-        } : undefined
       });
     } finally {
       setAutoChecking(false);
@@ -318,7 +312,7 @@ export default function DownloadsPage({ Header, Footer }) {
       setMessage(summary + checkingNote);
       setMessageError(readErrors > 0 || rejected > 0 || availabilityPaused);
     }
-  }, [session, checkEntries, refreshItems]);
+  }, [refreshItems]);
 
   const importBatch = useCallback(async (rawText = pasted) => {
     const sources = parseTorrentBatch(rawText);
@@ -327,8 +321,7 @@ export default function DownloadsPage({ Header, Footer }) {
       setMessageError(true);
       return;
     }
-    const added = [];
-    const toCheck = [];
+    let added = 0;
     let duplicates = 0;
     let rejected = 0;
     for (const source of sources) {
@@ -337,61 +330,19 @@ export default function DownloadsPage({ Header, Footer }) {
         ...parsed,
         languageHints: parsed.audioLanguages || []
       });
-      if (!saved.ok) {
-        rejected += 1;
-      } else if (saved.duplicate) {
-        duplicates += 1;
-        if (!saved.entry.checkedAt || ['unknown', 'checking', 'error', 'unreachable'].includes(saved.entry.availability || 'unknown')) {
-          toCheck.push(saved.entry);
-        }
-      } else {
-        added.push(saved.entry);
-        toCheck.push(saved.entry);
-      }
+      if (!saved.ok) rejected += 1;
+      else if (saved.duplicate) duplicates += 1;
+      else added += 1;
     }
     setPasted('');
     refreshItems();
-    setMessageError(false);
-    const summary = added.length + ' new magnet' + (added.length === 1 ? '' : 's') + ' saved'
+    const summary = added + ' new magnet' + (added === 1 ? '' : 's') + ' saved'
       + (duplicates ? ' · ' + duplicates + ' same-info-hash duplicate' + (duplicates === 1 ? '' : 's') + ' skipped' : '')
       + (rejected ? ' · ' + rejected + ' could not be added (library limit or storage)' : '')
       + '. Different language releases are kept when they are separate torrents.';
-
-    if (toCheck.length && session) {
-      setAutoChecking(true);
-      let completed = 0;
-      let stopped = false;
-      try {
-        const batches = Math.ceil(toCheck.length / 30);
-        for (let offset = 0; offset < toCheck.length; offset += 30) {
-          const batch = toCheck.slice(offset, offset + 30);
-          setMessage(summary + ' · checking batch ' + (Math.floor(offset / 30) + 1) + ' of ' + batches + '…');
-          const ok = await checkEntries(batch);
-          if (!ok) {
-            stopped = true;
-            break;
-          }
-          completed += batch.length;
-          if (offset + 30 < toCheck.length) {
-            await new Promise(resolve => window.setTimeout(resolve, 400));
-          }
-        }
-      } finally {
-        setAutoChecking(false);
-      }
-      if (stopped) {
-        setMessage(summary + ' · automatic checking paused after ' + completed + ' entries. Your magnets are saved; use Check next 30 to continue.');
-        setMessageError(true);
-      } else {
-        setMessage(summary + ' · all ' + completed + ' pending magnets were checked. Releases with peers now appear automatically under matching titles in search and episode lists.');
-        setMessageError(false);
-      }
-    } else if (toCheck.length && !session) {
-      setMessage(summary + '. Sign in to check peer availability; the saved library will remain here.');
-    } else {
-      setMessage(summary);
-    }
-  }, [pasted, refreshItems, checkEntries, session]);
+    setMessage(summary + ' Peer checks are not run during import; they happen when you press Download or Check next 30.');
+    setMessageError(rejected > 0);
+  }, [pasted, refreshItems]);
 
   const startDownload = useCallback(async (item, automatic = false, selection = {}) => {
     if (!item || busy) return;
@@ -524,7 +475,7 @@ export default function DownloadsPage({ Header, Footer }) {
 
   return <><Header showSearch={false} /><main className="ao-downloads-page">
     <section className="ao-downloads-hero">
-      <div><span className="ao-discovery-kicker">YOUR PRIVATE LIBRARY</span><h1>Downloads</h1><p>Paste magnet links or load a .txt list. Magnets are saved first, peer checks run separately, and matching anime downloads are sent to your browser.</p></div>
+      <div><span className="ao-discovery-kicker">YOUR PRIVATE LIBRARY</span><h1>Downloads</h1><p>Paste magnet links or load a .txt list. Imports save instantly; peer checks only run when requested, and downloads start directly from the title page.</p></div>
       <div className={'ao-download-service'+(serviceReady ? ' is-ready' : serviceReady === false ? ' is-offline' : '')}>
         <span className="ao-download-service-dot" />
         <span>{serviceReady === null ? 'Connecting to download service…' : serviceReady ? 'Download service online' : 'Service unreachable'}</span>
@@ -543,7 +494,7 @@ export default function DownloadsPage({ Header, Footer }) {
         </label>
         <span>Up to 100 TXT files · 30 magnets per file · 10 MB total · processed one file at a time</span>
       </div>
-      <div className="ao-download-import-actions"><span>Up to 3,000 unique magnets in your library · checks run in groups of 30</span><button type="button" onClick={() => importBatch()} disabled={!parsedCount || checking || autoChecking || fileImporting}>Import {parsedCount || ''} magnet{parsedCount === 1 ? '' : 's'}</button></div>
+      <div className="ao-download-import-actions"><span>Up to 3,000 saved magnets · no peer checks during import</span><button type="button" onClick={() => importBatch()} disabled={!parsedCount || checking || autoChecking || fileImporting}>Import {parsedCount || ''} magnet{parsedCount === 1 ? '' : 's'}</button></div>
       {importProgress && <div className="ao-download-import-progress" role="status">
         <div><strong>Processing TXT {importProgress.fileNumber} of {importProgress.totalFiles}</strong><span>{importProgress.fileName}</span></div>
         <div className="ao-download-import-progress-track"><i style={{ width: (importProgress.fileNumber / importProgress.totalFiles * 100) + '%' }} /></div>
@@ -560,24 +511,37 @@ export default function DownloadsPage({ Header, Footer }) {
       <p className="ao-download-player-note">Video is streamed from the torrent with HTTP byte-range support, so seeking does not stop the torrent session. MKV and some HEVC files may still need a compatible player.</p>
     </section>}
 
-    {organizedGroups.length > 0 && <section className="ao-download-library ao-download-organized">
-      <div className="ao-download-section-title"><div><span className="ao-download-kicker">AUTOMATIC FILE SORTING</span><h2>Organized titles</h2></div><span>{organizedGroups.length} title{organizedGroups.length === 1 ? '' : 's'} · {organizedGroups.reduce((sum, group) => sum + group.files.length, 0)} video files</span></div>
-      {organizedGroups.map(group => <article className="ao-download-group" key={group.title.toLowerCase()}>
-        <div className="ao-download-group-heading"><h3>{group.title}</h3><span>{group.files.length} file{group.files.length === 1 ? '' : 's'}</span></div>
-        <div className="ao-download-media-list">{group.files.map(file => <div className="ao-download-media-row" key={file.torrentId + ':' + String(file.fileIndex ?? file.index) + ':' + file.name}>
-          <div><strong>{file.season || file.episode ? 'Season ' + (file.season || 1) + ' · Episode ' + (file.episode || '?') : file.name}</strong><small>{file.name} · {(file.languageHints || []).join(' / ') || 'Language not tagged'} · {formatBytes(file.size)}</small></div>
-          <div className="ao-download-media-actions">
-            <button type="button" className="ao-download-media-download" onClick={() => downloadOrganizedFile(file)} disabled={!serviceReady || busy || (file.fileIndex === null && file.index === undefined)}>{busy ? 'Preparing…' : 'Download'}</button>
-            <button type="button" className="ao-download-media-play" onClick={() => playFile(file)} disabled={!serviceReady || playerBusy || (file.fileIndex === null && file.index === undefined)}>{playerBusy ? 'Preparing…' : 'Play'}</button>
-          </div>
-        </div>)}</div>
-      </article>)}
-    </section>}
+    <section className="ao-download-library ao-download-organized">
+      <div className="ao-download-section-title">
+        <div><span className="ao-download-kicker">AUTOMATIC FILE SORTING</span><h2>Organized titles</h2></div>
+        <button type="button" className="ao-download-toggle" onClick={() => setShowOrganized(value => !value)}>{showOrganized ? 'Hide video files' : 'Show video files'}</button>
+      </div>
+      {showOrganized && (organizedGroups.length ? <>
+        <div className="ao-download-organized-summary">{organizedGroups.length} titles · {organizedGroups.reduce((sum, group) => sum + group.files.length, 0)} video files</div>
+        {organizedGroups.map(group => <article className="ao-download-group" key={group.title.toLowerCase()}>
+          <div className="ao-download-group-heading"><h3>{group.title}</h3><span>{group.files.length} file{group.files.length === 1 ? '' : 's'}</span></div>
+          <div className="ao-download-media-list">{group.files.map(file => <div className="ao-download-media-row" key={file.torrentId + ':' + String(file.fileIndex ?? file.index) + ':' + file.name}>
+            <div><strong>{file.season || file.episode ? 'Season ' + (file.season || 1) + ' · Episode ' + (file.episode || '?') : file.name}</strong><small>{file.name} · {(file.languageHints || []).join(' / ') || 'Language not tagged'} · {formatBytes(file.size)}</small></div>
+            <div className="ao-download-media-actions">
+              <button type="button" className="ao-download-media-download" onClick={() => downloadOrganizedFile(file)} disabled={!serviceReady || busy || (file.fileIndex === null && file.index === undefined)}>{busy ? 'Preparing…' : 'Download'}</button>
+              <button type="button" className="ao-download-media-play" onClick={() => playFile(file)} disabled={!serviceReady || playerBusy || (file.fileIndex === null && file.index === undefined)}>{playerBusy ? 'Preparing…' : 'Play'}</button>
+            </div>
+          </div>)}</div>
+        </article>)}
+      </> : <p className="ao-download-footnote">No organized video files yet. File lists appear after you check a release or start a download.</p>)}
+    </section>
 
     <section className="ao-download-library">
-      <div className="ao-download-section-title"><div><span className="ao-download-kicker">SAVED IN THIS BROWSER</span><h2>Imported catalogue</h2></div><div className="ao-download-library-actions"><span>{items.length} / 1,000 saved · {uncheckedCount} unchecked</span><button type="button" onClick={() => checkEntries(items)} disabled={!uncheckedCount || checking || autoChecking || fileImporting}>{autoChecking ? 'Auto-checking…' : checking ? 'Checking…' : 'Check next 30'}</button></div></div>
-      {!items.length ? <div className="ao-download-empty"><span>↓</span><h3>Your catalogue is empty</h3><p>Paste your magnet links above to build your private download library.</p></div> :
-        <div className="ao-download-list">{items.map(item => {
+      <div className="ao-download-section-title">
+        <div><span className="ao-download-kicker">SAVED IN THIS BROWSER</span><h2>Imported catalogue</h2></div>
+        <div className="ao-download-library-actions">
+          <span>{items.length} / 3,000 saved · {uncheckedCount} unchecked</span>
+          <button type="button" onClick={() => checkEntries(items)} disabled={!uncheckedCount || checking || autoChecking || fileImporting}>{checking ? 'Checking…' : 'Check next 30'}</button>
+          <button type="button" className="ao-download-toggle" onClick={() => { setShowLibrary(value => !value); setLibraryVisibleCount(50); }}>{showLibrary ? 'Hide saved releases' : 'Manage saved releases'}</button>
+        </div>
+      </div>
+      {showLibrary && (!items.length ? <div className="ao-download-empty"><span>↓</span><h3>Your catalogue is empty</h3><p>Paste your magnet links above to build your private download library.</p></div> :
+        <div className="ao-download-list">{items.slice(0,libraryVisibleCount).map(item => {
           const organization = item.organization || {};
           const release = organization.releaseName || item.name;
           const languageHints = organization.languageHints || organization.audioLanguages || [];
@@ -593,11 +557,12 @@ export default function DownloadsPage({ Header, Footer }) {
             </div>
             <div className="ao-download-item-actions">
               <button type="button" onClick={() => startDownload(item)} disabled={busy || !serviceReady}>{busy ? 'Preparing…' : 'Download'}</button>
-              <button type="button" className="is-secondary" onClick={() => checkEntries([item])} disabled={checking || autoChecking}>{autoChecking ? 'Auto-checking…' : checking ? 'Checking…' : 'Recheck'}</button>
+              <button type="button" className="is-secondary" onClick={() => checkEntries([item])} disabled={checking || autoChecking}>{checking ? 'Checking…' : 'Recheck'}</button>
               <button type="button" className="is-quiet" onClick={() => removeEntry(item.id)} disabled={busy}>Remove</button>
             </div>
           </article>;
-        })}</div>}
+        })}</div>)}
+      {showLibrary && items.length > libraryVisibleCount && <button type="button" className="ao-download-toggle ao-download-show-more" onClick={() => setLibraryVisibleCount(count => count + 50)}>Show next {Math.min(50,items.length-libraryVisibleCount)} releases</button>}
     </section>
     <p className="ao-download-footnote">Language labels are release-name hints, not verified audio-track data. “No peers found” means the service did not see peers during its check; it does not prove the source is permanently dead. Your catalogue is stored locally in this browser and is not shared between devices.</p>
   </main><Footer /></>;
