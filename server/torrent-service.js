@@ -177,7 +177,7 @@ async function checkMagnets(sources) {
           // its parsed-object path. parse-torrent 11 returns a hex string
           // for magnet identifiers, which causes arr2hex(undefined) in
           // mixed dependency trees. Build the parsed identifier explicitly.
-          infoHash: Buffer.from(torrentId.infoHash, 'hex'),
+          infoHashBuffer: Buffer.from(torrentId.infoHash, 'hex'),
           announce: torrentId.announce,
           urlList: torrentId.urlList
         }, { path: DOWNLOAD_ROOT })
@@ -289,7 +289,7 @@ async function startDownload(user, payload) {
     const torrentId = torrentIdentifierFromMagnet(source);
     if (!torrentId) throw new Error('The magnet does not contain a valid 20-byte BitTorrent info-hash.');
     torrent = client.add({
-      infoHash: Buffer.from(torrentId.infoHash, 'hex'),
+      infoHashBuffer: Buffer.from(torrentId.infoHash, 'hex'),
       announce: torrentId.announce,
       urlList: torrentId.urlList
     }, { path: DOWNLOAD_ROOT });
