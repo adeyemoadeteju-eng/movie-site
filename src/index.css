@@ -2735,3 +2735,16 @@ body{background:#101113}
  .ao-download-media-row{align-items:flex-start}
  .ao-download-media-row button{flex:none}
 }
+
+
+/* Automatically surfaced releases in catalogue search and episode listings */
+.ao-tile-card{display:flex;min-width:0;flex-direction:column;gap:8px}
+.ao-tile-card>.ao-tile{flex:1}
+.ao-tile-download{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:31px;padding:7px 9px;border:1px solid rgba(122,178,142,.34);border-radius:5px;background:rgba(84,142,105,.12);color:#a8d8b5;font-size:9px;font-weight:750;letter-spacing:.15px;transition:background .18s,border-color .18s}
+.ao-tile-download:hover{border-color:rgba(122,178,142,.7);background:rgba(84,142,105,.2);color:#d5f1dc}
+.ao-episode-download-pending{display:inline-flex;align-items:center;justify-content:center;flex:none;padding:9px 11px;border:1px solid rgba(175,151,117,.25);border-radius:5px;color:#c5a77f;font-size:9px;font-weight:650}
+.ao-anime-torrent-message{line-height:1.65}
+@media(max-width:700px){
+ .ao-tile-download{min-height:36px;font-size:10px}
+ .ao-episode-download-pending{width:100%;padding:10px}
+}

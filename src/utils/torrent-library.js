@@ -1,6 +1,7 @@
-import { classifyTorrentSource } from './anime-media-organizer.js';
+import { classifyAnimeFile, classifyTorrentSource } from './anime-media-organizer.js';
 
 export const TORRENT_LIBRARY_KEY = 'aniorbit-torrent-library-v1';
+export const TORRENT_LIBRARY_CHANGE_EVENT = 'aniorbit-torrent-library-change';
 const LEGACY_LIBRARY_KEY = 'aniorbit-webtorrent-queue-v1';
 export const MAX_TORRENT_LIBRARY_SIZE = 1000;
 
@@ -97,6 +98,9 @@ export function saveTorrentLibrary(items) {
   const safe = (Array.isArray(items) ? items : [])
     .filter(item => item && typeof item.id === 'string' && normalizeTorrentSource(item.source));
   localStorage.setItem(TORRENT_LIBRARY_KEY, JSON.stringify(safe));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(TORRENT_LIBRARY_CHANGE_EVENT));
+  }
   return safe;
 }
 
@@ -144,10 +148,12 @@ function titleSimilarity(left, right) {
 export function findTorrentForMedia({
   titles = [],
   episode = null,
-  mediaType = 'episode',
-  requireEnglish = true
+  mediaType = 'any',
+  requireEnglish = true,
+  requirePeers = false,
+  libraryItems = null
 } = {}) {
-  const queue = readTorrentLibrary();
+  const queue = Array.isArray(libraryItems) ? libraryItems : readTorrentLibrary();
   const wantedTitles = (Array.isArray(titles) ? titles : [titles])
     .map(value => String(value || '').trim())
     .filter(Boolean);
@@ -155,6 +161,7 @@ export function findTorrentForMedia({
   let titleMatches = 0;
   let englishMatches = 0;
   let episodeMatches = 0;
+  let peerlessMatches = false;
 
   for (const item of queue) {
     const source = normalizeTorrentSource(item.source);
@@ -163,51 +170,101 @@ export function findTorrentForMedia({
     const organization = item.organization && typeof item.organization === 'object'
       ? item.organization
       : {};
-    const catalogueTitle = String(organization.title || parsed.title || item.name || '').trim();
-    const titleScore = Math.max(0, ...wantedTitles.map(value => titleSimilarity(catalogueTitle, value)));
-    if (!titleScore) continue;
-    titleMatches++;
-
-    const candidateType = organization.mediaType || parsed.mediaType;
-    if (mediaType === 'episode' && candidateType === 'movie') continue;
-    if (mediaType === 'collection' && (candidateType === 'movie' || Number(organization.episode ?? parsed.episode) > 0)) continue;
-    if (mediaType === 'movie' && candidateType !== 'movie' && candidateType !== 'release') continue;
-
-    const candidateEpisode = Number(organization.episode ?? parsed.episode) || null;
-    const requestedEpisode = Number(episode) || null;
-    if (requestedEpisode && candidateEpisode && requestedEpisode !== candidateEpisode) continue;
-
+    const releaseTitle = String(
+      organization.title && organization.title !== 'Needs review'
+        ? organization.title
+        : parsed.title && parsed.title !== 'Needs review' ? parsed.title : item.name || ''
+    ).trim();
     const languageHints = Array.isArray(organization.languageHints) && organization.languageHints.length
       ? organization.languageHints
       : Array.isArray(organization.audioLanguages) && organization.audioLanguages.length
         ? organization.audioLanguages
         : parsed.audioLanguages;
     const englishTagged = languageHints.some(value => /^(?:english|eng|en)$/i.test(String(value)));
-    if (requireEnglish && !englishTagged) continue;
+    if (requireEnglish && !englishTagged) {
+      if (Math.max(0, ...wantedTitles.map(value => titleSimilarity(releaseTitle, value))) > 0) titleMatches++;
+      continue;
+    }
     if (englishTagged) englishMatches++;
-    if (requestedEpisode && candidateEpisode === requestedEpisode) episodeMatches++;
 
-    const availability = String(item.availability || 'unknown');
-    const availabilityScore = availability === 'online' ? 35
-      : availability === 'metadata-found' ? 15
-        : availability === 'no-peers' ? -20
-          : availability === 'unreachable' ? -35
-            : availability === 'error' ? -50 : 0;
-    const episodeScore = requestedEpisode && candidateEpisode === requestedEpisode ? 100
-      : requestedEpisode && !candidateEpisode ? 15 : 0;
-    ranked.push({
-      item,
-      parsed,
-      organization: { ...organization, title: catalogueTitle, episode: candidateEpisode, languageHints },
-      englishTagged,
-      score: titleScore * 100 + episodeScore + availabilityScore
-    });
+    const candidates = [{
+      title: releaseTitle,
+      season: Number(organization.season ?? parsed.season) || null,
+      episode: Number(organization.episode ?? parsed.episode) || null,
+      mediaType: organization.mediaType || parsed.mediaType,
+      file: null
+    }];
+
+    // A batch/season torrent can have a generic display name. Use the checked
+    // metadata filenames to attach its individual episodes to catalogue titles.
+    for (const file of Array.isArray(item.files) ? item.files : []) {
+      if (!/\.(?:mp4|m4v|webm|ogv|ogg|mov|mkv|avi)$/i.test(String(file?.name || ''))) continue;
+      const classified = classifyAnimeFile(file.name, item.name || parsed.releaseName);
+      if (!['filename', 'folder'].includes(classified.confidence) || !classified.title || classified.title === 'Needs review') continue;
+      candidates.push({
+        title: classified.title,
+        season: Number(classified.season ?? organization.season) || null,
+        episode: Number(classified.episode ?? organization.episode) || null,
+        mediaType: Number(classified.episode) > 0 ? 'episode' : (organization.mediaType || parsed.mediaType),
+        file
+      });
+    }
+
+    const requestedEpisode = Number(episode) || null;
+    for (const candidate of candidates) {
+      const titleScore = Math.max(0, ...wantedTitles.map(value => titleSimilarity(candidate.title, value)));
+      if (!titleScore) continue;
+      titleMatches++;
+
+      if (mediaType === 'episode' && candidate.mediaType === 'movie') continue;
+      if (mediaType === 'collection' && (
+        candidate.mediaType === 'movie' || Number(candidate.episode) > 0
+      )) continue;
+      if (mediaType === 'movie' && !['movie', 'release'].includes(candidate.mediaType)) continue;
+
+      const candidateEpisode = Number(candidate.episode) || null;
+      if (requestedEpisode && candidateEpisode && requestedEpisode !== candidateEpisode) continue;
+      if (requestedEpisode && candidateEpisode === requestedEpisode) episodeMatches++;
+
+      if (requireEnglish && !englishTagged) continue;
+      const availability = String(item.availability || 'unknown');
+      const peerCount = Math.max(Number(item.peerCount) || 0, Number(item.connectedPeerCount) || 0);
+      const hasPeers = availability === 'online' && peerCount > 0;
+      if (requirePeers && !hasPeers) {
+        peerlessMatches = true;
+        continue;
+      }
+
+      const availabilityScore = availability === 'online' ? 35
+        : availability === 'metadata-found' ? 15
+          : availability === 'no-peers' ? -20
+            : availability === 'unreachable' ? -35
+              : availability === 'error' ? -50 : 0;
+      const episodeScore = requestedEpisode && candidateEpisode === requestedEpisode ? 100
+        : requestedEpisode && !candidateEpisode ? 15 : 0;
+      const fileScore = candidate.file ? 45 : 0;
+      ranked.push({
+        item,
+        parsed,
+        matchedFile: candidate.file,
+        organization: {
+          ...organization,
+          title: candidate.title || releaseTitle,
+          season: candidate.season,
+          episode: candidateEpisode,
+          languageHints
+        },
+        englishTagged,
+        score: titleScore * 100 + episodeScore + fileScore + availabilityScore
+      });
+    }
   }
 
   ranked.sort((a, b) => b.score - a.score);
   if (ranked.length) return { status: 'match', ...ranked[0], alternatives: ranked.slice(1) };
   if (titleMatches && requireEnglish && !englishMatches) return { status: 'no-english', titleMatches };
-  if (Number(episode) && titleMatches && !episodeMatches) return { status: 'wrong-episode', titleMatches };
+  if (requestedEpisode && titleMatches && !episodeMatches) return { status: 'wrong-episode', titleMatches };
+  if (requirePeers && peerlessMatches) return { status: 'no-peers', titleMatches };
   return { status: 'not-found', titleMatches };
 }
 
@@ -244,6 +301,12 @@ export function queueTorrentSource(value, label, organization = {}) {
       }
       if (organization.season && !previousOrganization.season) {
         existing.organization.season = Number(organization.season);
+      }
+      if (Number.isInteger(Number(organization.fileIndex)) && !Number.isInteger(Number(previousOrganization.fileIndex))) {
+        existing.organization.fileIndex = Number(organization.fileIndex);
+      }
+      if (organization.fileName && !previousOrganization.fileName) {
+        existing.organization.fileName = String(organization.fileName);
       }
       saveTorrentLibrary(queue);
       return { ok: true, duplicate: true, entry: existing };

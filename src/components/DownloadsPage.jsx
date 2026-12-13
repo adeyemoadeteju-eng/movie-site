@@ -62,6 +62,7 @@ export default function DownloadsPage({ Header, Footer }) {
   const [authReady, setAuthReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [autoChecking, setAutoChecking] = useState(false);
   const [message, setMessage] = useState('');
   const [messageError, setMessageError] = useState(false);
   const [serviceReady, setServiceReady] = useState(null);
@@ -181,7 +182,7 @@ export default function DownloadsPage({ Header, Footer }) {
     if (!requested.length) {
       setMessage('All saved magnets have already been checked. Use Recheck on an individual release to refresh it.');
       setMessageError(false);
-      return;
+      return true;
     }
     const batch = requested.slice(0, 30);
     setChecking(true);
@@ -225,7 +226,8 @@ export default function DownloadsPage({ Header, Footer }) {
       const metadataMissing = results.filter(item => item?.status === 'unreachable').length;
       const failed = results.filter(item => item?.status === 'error').length;
       const remaining = Math.max(0, requested.length - batch.length);
-      setMessage(batch.length + ' checked · ' + withPeers + ' with peers · ' + metadataNoPeers + ' metadata found but no peers · ' + metadataMissing + ' metadata not received · ' + failed + ' failed.' + (remaining ? ' ' + remaining + ' unchecked magnets remain; press Check next 30 again.' : ''));
+      setMessage(batch.length + ' checked · ' + withPeers + ' with peers · ' + metadataNoPeers + ' metadata found but no peers · ' + metadataMissing + ' metadata not received · ' + failed + ' failed.' + (remaining ? ' ' + remaining + ' unchecked magnets remain.' : ''));
+      return true;
     } catch (error) {
       const updated = readTorrentLibrary().map(item => sources.has(item.source)
         ? { ...item, availability: 'error', availabilityMessage: error.message || 'Availability check failed.' }
@@ -234,6 +236,7 @@ export default function DownloadsPage({ Header, Footer }) {
       setItems(updated);
       setMessage(error.message || 'Availability checks could not be completed. Your saved catalogue is unchanged.');
       setMessageError(true);
+      return false;
     } finally {
       setChecking(false);
     }
@@ -276,6 +279,7 @@ export default function DownloadsPage({ Header, Footer }) {
       return;
     }
     const added = [];
+    const toCheck = [];
     let duplicates = 0;
     let rejected = 0;
     for (const source of sources) {
@@ -284,9 +288,17 @@ export default function DownloadsPage({ Header, Footer }) {
         ...parsed,
         languageHints: parsed.audioLanguages || []
       });
-      if (!saved.ok) rejected += 1;
-      else if (saved.duplicate) duplicates += 1;
-      else added.push(saved.entry);
+      if (!saved.ok) {
+        rejected += 1;
+      } else if (saved.duplicate) {
+        duplicates += 1;
+        if (!saved.entry.checkedAt || ['unknown', 'checking', 'error', 'unreachable'].includes(saved.entry.availability || 'unknown')) {
+          toCheck.push(saved.entry);
+        }
+      } else {
+        added.push(saved.entry);
+        toCheck.push(saved.entry);
+      }
     }
     setPasted('');
     refreshItems();
@@ -295,13 +307,38 @@ export default function DownloadsPage({ Header, Footer }) {
       + (duplicates ? ' · ' + duplicates + ' same-info-hash duplicate' + (duplicates === 1 ? '' : 's') + ' skipped' : '')
       + (rejected ? ' · ' + rejected + ' could not be added (library limit or storage)' : '')
       + '. Different language releases are kept when they are separate torrents.';
-    if (added.length && session && added.length <= 30) {
-      setMessage(summary + ' Checking the new entries…');
-      void checkEntries(added);
-    } else if (added.length > 30) {
-      setMessage(summary + ' Use Check next 30 to check availability in safe batches.');
-    } else if (added.length && !session) {
-      setMessage(summary + '. Sign in to check peer availability.');
+
+    if (toCheck.length && session) {
+      setAutoChecking(true);
+      let completed = 0;
+      let stopped = false;
+      try {
+        const batches = Math.ceil(toCheck.length / 30);
+        for (let offset = 0; offset < toCheck.length; offset += 30) {
+          const batch = toCheck.slice(offset, offset + 30);
+          setMessage(summary + ' · checking batch ' + (Math.floor(offset / 30) + 1) + ' of ' + batches + '…');
+          const ok = await checkEntries(batch);
+          if (!ok) {
+            stopped = true;
+            break;
+          }
+          completed += batch.length;
+          if (offset + 30 < toCheck.length) {
+            await new Promise(resolve => window.setTimeout(resolve, 400));
+          }
+        }
+      } finally {
+        setAutoChecking(false);
+      }
+      if (stopped) {
+        setMessage(summary + ' · automatic checking paused after ' + completed + ' entries. Your magnets are saved; use Check next 30 to continue.');
+        setMessageError(true);
+      } else {
+        setMessage(summary + ' · all ' + completed + ' pending magnets were checked. Releases with peers now appear automatically under matching titles in search and episode lists.');
+        setMessageError(false);
+      }
+    } else if (toCheck.length && !session) {
+      setMessage(summary + '. Sign in to check peer availability; the saved library will remain here.');
     } else {
       setMessage(summary);
     }
@@ -318,6 +355,7 @@ export default function DownloadsPage({ Header, Footer }) {
         source: item.source,
         title: organization.title || item.name,
         episode: Number(organization.episode) || null,
+        fileIndex: Number.isInteger(Number(organization.fileIndex)) ? Number(organization.fileIndex) : undefined,
         mediaType: organization.mediaType || null
       });
       updateTorrentLibraryEntry(item.id, { lastDownloadAt: new Date().toISOString() });
@@ -420,7 +458,7 @@ export default function DownloadsPage({ Header, Footer }) {
         </label>
         <span>Text files are read on this device · maximum 10 MB total</span>
       </div>
-      <div className="ao-download-import-actions"><span>Up to 1,000 unique magnets in your library · checks run 30 at a time</span><button type="button" onClick={() => importBatch()} disabled={!parsedCount || checking}>Import {parsedCount || ''} magnet{parsedCount === 1 ? '' : 's'}</button></div>
+      <div className="ao-download-import-actions"><span>Up to 1,000 unique magnets in your library · checks run 30 at a time</span><button type="button" onClick={() => importBatch()} disabled={!parsedCount || checking || autoChecking}>Import {parsedCount || ''} magnet{parsedCount === 1 ? '' : 's'}</button></div>
     </section>
 
     {message && <p className={'ao-download-message'+(messageError ? ' is-error' : '')} role="status">{message}</p>}
@@ -444,7 +482,7 @@ export default function DownloadsPage({ Header, Footer }) {
     </section>}
 
     <section className="ao-download-library">
-      <div className="ao-download-section-title"><div><span className="ao-download-kicker">SAVED IN THIS BROWSER</span><h2>Imported catalogue</h2></div><div className="ao-download-library-actions"><span>{items.length} / 1,000 saved · {uncheckedCount} unchecked</span><button type="button" onClick={() => checkEntries(items)} disabled={!uncheckedCount || checking}>{checking ? 'Checking…' : 'Check next 30'}</button></div></div>
+      <div className="ao-download-section-title"><div><span className="ao-download-kicker">SAVED IN THIS BROWSER</span><h2>Imported catalogue</h2></div><div className="ao-download-library-actions"><span>{items.length} / 1,000 saved · {uncheckedCount} unchecked</span><button type="button" onClick={() => checkEntries(items)} disabled={!uncheckedCount || checking || autoChecking}>{autoChecking ? 'Auto-checking…' : checking ? 'Checking…' : 'Check next 30'}</button></div></div>
       {!items.length ? <div className="ao-download-empty"><span>↓</span><h3>Your catalogue is empty</h3><p>Paste your magnet links above to build your private download library.</p></div> :
         <div className="ao-download-list">{items.map(item => {
           const organization = item.organization || {};
@@ -462,7 +500,7 @@ export default function DownloadsPage({ Header, Footer }) {
             </div>
             <div className="ao-download-item-actions">
               <button type="button" onClick={() => startDownload(item)} disabled={busy || !serviceReady}>{busy ? 'Preparing…' : 'Download'}</button>
-              <button type="button" className="is-secondary" onClick={() => checkEntries([item])} disabled={checking}>{checking ? 'Checking…' : 'Recheck'}</button>
+              <button type="button" className="is-secondary" onClick={() => checkEntries([item])} disabled={checking || autoChecking}>{autoChecking ? 'Auto-checking…' : checking ? 'Checking…' : 'Recheck'}</button>
               <button type="button" className="is-quiet" onClick={() => removeEntry(item.id)} disabled={busy}>Remove</button>
             </div>
           </article>;

@@ -206,7 +206,10 @@ test('episode Download selects the imported English torrent for that title and e
       id: 'library-sample-episode',
       name: 'Sample Anime S01E02 1080p ENG AAC',
       source: 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sample+Anime+S01E02+1080p+ENG+AAC',
-      availability: 'checking',
+      availability: 'online',
+      peerCount: 2,
+      connectedPeerCount: 2,
+      checkedAt: new Date().toISOString(),
       organization: {
         title: 'Sample Anime',
         season: 1,
@@ -247,7 +250,7 @@ test('episode Download selects the imported English torrent for that title and e
 
   await page.goto('/movie-site/#/anime/123');
   await expect(page.getByRole('heading', { name: 'Sample Anime' })).toBeVisible();
-  await page.getByRole('button', { name: 'Download', exact: true }).nth(1).click();
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
   await expect(page).toHaveURL(/#\/downloads\?autodownload=/);
 
   const queued = await page.evaluate(() => {
@@ -322,4 +325,105 @@ test('Downloads page imports magnet links from a plain-text file', async ({ page
     JSON.parse(localStorage.getItem('aniorbit-torrent-library-v1') || '[]').map(item => item.source)
   );
   expect(savedSources.sort()).toEqual([first, second].sort());
+});
+
+
+test('episode download button appears automatically when an imported title finds peers', async ({ page }) => {
+  const magnet = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sample+Anime+S01E02+1080p+ENG+AAC';
+  await page.addInitScript((source) => {
+    localStorage.setItem('aniorbit-torrent-library-v1', JSON.stringify([{
+      id: 'peer-gated-episode',
+      name: 'Sample Anime S01E02 1080p ENG AAC',
+      source,
+      availability: 'no-peers',
+      peerCount: 0,
+      organization: {
+        title: 'Sample Anime',
+        season: 1,
+        episode: 2,
+        mediaType: 'episode',
+        languageHints: ['English']
+      }
+    }]));
+  }, magnet);
+
+  await page.route('**/anime-api-jqpp.onrender.com/**', async route => {
+    const url = new URL(route.request().url());
+    let body = {};
+    if (url.pathname === '/anime/info/123') {
+      body = {
+        id: 123, idMal: 456,
+        title: { english: 'Sample Anime', romaji: 'Sample Anime' },
+        format: 'TV', episodes: 2, seasonYear: 2025, status: 'FINISHED',
+        genres: ['Adventure'], studios: { nodes: [] },
+        coverImage: { extraLarge: '', large: '' },
+        recommendations: { nodes: [] }, relations: { edges: [] }
+      };
+    } else if (url.pathname === '/anime/episodes/123') {
+      body = { providers: { sample: { episodes: { sub: [{ number: 1, title: 'Pilot' }, { number: 2, title: 'Second Episode' }], dub: [] } } } };
+    } else if (url.pathname === '/anime/anime/123/characters') {
+      body = { characters: [] };
+    } else if (url.pathname === '/anime/dub-finder/123') {
+      body = { status: 'no_listings', providers: [] };
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+
+  await page.goto('/movie-site/#/anime/123');
+  await expect(page.getByRole('heading', { name: 'Sample Anime' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toHaveCount(0);
+
+  await page.evaluate(() => {
+    const items = JSON.parse(localStorage.getItem('aniorbit-torrent-library-v1') || '[]');
+    items[0].availability = 'online';
+    items[0].peerCount = 3;
+    items[0].connectedPeerCount = 3;
+    items[0].checkedAt = new Date().toISOString();
+    localStorage.setItem('aniorbit-torrent-library-v1', JSON.stringify(items));
+    window.dispatchEvent(new Event('aniorbit-torrent-library-change'));
+  });
+
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
+});
+
+test('normal catalogue search shows a download link under titles with a peer-ready imported release', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('aniorbit-torrent-library-v1', JSON.stringify([{
+      id: 'search-ready-release',
+      name: 'Sample Anime S01E02 1080p ENG AAC',
+      source: 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sample+Anime+S01E02+1080p+ENG+AAC',
+      availability: 'online',
+      peerCount: 4,
+      connectedPeerCount: 4,
+      checkedAt: new Date().toISOString(),
+      organization: { title: 'Sample Anime', mediaType: 'episode', episode: 2, languageHints: ['English'] }
+    }]));
+  });
+
+  await page.route('**/anime-api-jqpp.onrender.com/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/anime/search') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          results: [{
+            id: 123,
+            title: { english: 'Sample Anime', romaji: 'Sample Anime' },
+            format: 'TV',
+            seasonYear: 2025,
+            meanScore: 82,
+            coverImage: { extraLarge: '', large: '' }
+          }]
+        })
+      });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) });
+  });
+
+  await page.goto('/movie-site/');
+  await page.getByRole('searchbox', { name: 'Search Anime' }).fill('Sample Anime');
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(page.getByRole('heading', { name: 'Results for “Sample Anime”' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '↓ Download available' })).toBeVisible();
 });
