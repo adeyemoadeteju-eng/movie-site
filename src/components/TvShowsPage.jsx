@@ -33,11 +33,70 @@ function year(date){return date?String(date).slice(0,4):'—';}
 function rating(value){return Number(value)>0?Number(value).toFixed(1):'NR';}
 function showName(show){return show?.name||show?.original_name||show?.title||'Untitled show';}
 function movieName(movie){return movie?.title||movie?.original_title||'Untitled movie';}
-async function tvApi(path,signal){
+const TV_CACHE_KEY='aniorbit-tv-api-cache-v1';
+const TV_API_CACHE=new Map();
+const TV_API_REFRESH=new Map();
+
+function tvCacheTtl(path){
+ if(path.startsWith('genre/'))return 24*60*60*1000;
+ if(path.startsWith('trending/')||path.includes('/popular?'))return 5*60*1000;
+ if(path.startsWith('search/')||path.startsWith('discover/'))return 2*60*1000;
+ if(/^tv\\/\\d+\\/season\\//.test(path))return 30*60*1000;
+ if(/^tv\\/\\d+$/.test(path)||/^movie\\/\\d+$/.test(path))return 30*60*1000;
+ return 3*60*1000;
+}
+
+function readTvCache(path){
+ const memory=TV_API_CACHE.get(path);
+ if(memory)return memory;
+ try{
+  const stored=JSON.parse(sessionStorage.getItem(TV_CACHE_KEY)||'{}');
+  const entry=stored[path];
+  if(entry&&entry.data!==undefined){TV_API_CACHE.set(path,entry);return entry;}
+ }catch{}
+ return null;
+}
+
+function writeTvCache(path,data){
+ const entry={savedAt:Date.now(),data};
+ TV_API_CACHE.set(path,entry);
+ try{
+  const stored=JSON.parse(sessionStorage.getItem(TV_CACHE_KEY)||'{}');
+  stored[path]=entry;
+  const compact=Object.entries(stored).sort((a,b)=>Number(b[1]?.savedAt||0)-Number(a[1]?.savedAt||0)).slice(0,40);
+  sessionStorage.setItem(TV_CACHE_KEY,JSON.stringify(Object.fromEntries(compact)));
+ }catch{}
+}
+
+async function fetchTvApi(path,signal){
  const response=await fetch('/api/tv/'+path,{headers:{Accept:'application/json'},signal});
  const data=await response.json().catch(()=>({}));
  if(!response.ok)throw new Error(data.error||data.detail||'TV catalogue request failed ('+response.status+').');
+ writeTvCache(path,data);
  return data;
+}
+
+function refreshTvApi(path){
+ if(TV_API_REFRESH.has(path))return TV_API_REFRESH.get(path);
+ const request=fetchTvApi(path).catch(()=>null).finally(()=>TV_API_REFRESH.delete(path));
+ TV_API_REFRESH.set(path,request);
+ return request;
+}
+
+async function tvApi(path,signal){
+ const ttl=tvCacheTtl(path);
+ const cached=readTvCache(path);
+ if(cached){
+  const age=Date.now()-Number(cached.savedAt||0);
+  if(age<=ttl)return cached.data;
+  // Stale-while-revalidate: show the last catalogue response immediately and
+  // refresh it quietly, instead of blocking the entire TV page on a cold API.
+  if(age<=ttl*8){
+   refreshTvApi(path);
+   return cached.data;
+  }
+ }
+ return fetchTvApi(path,signal);
 }
 function reducedMotion(){return typeof window!=='undefined'&&typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;}
 function validBingeTemplate(template){
