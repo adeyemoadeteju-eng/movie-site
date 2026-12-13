@@ -234,7 +234,7 @@ export function organizeAnimeMedia(items = []) {
         torrentName: item.name,
         status: item.availability || item.status || 'unknown',
         progress: item.progress,
-        fileIndex: Number.isInteger(Number(file.index)) ? Number(file.index) : null,
+        fileIndex: file.index !== undefined && file.index !== null && file.index !== '' && Number.isInteger(Number(file.index)) && Number(file.index) >= 0 ? Number(file.index) : null,
         languageHints,
         subtitleLanguages: Array.isArray(context.subtitleLanguages) ? context.subtitleLanguages : [],
         mediaType: context.mediaType || null,

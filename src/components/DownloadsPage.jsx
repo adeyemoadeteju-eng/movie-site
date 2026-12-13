@@ -5,6 +5,7 @@ import {
   parseTorrentBatch,
   readTorrentLibrary,
   queueTorrentSource,
+  queueTorrentSources,
   saveTorrentLibrary,
   updateTorrentLibraryEntry,
   removeTorrentLibraryEntry
@@ -12,6 +13,9 @@ import {
 import { isSupabaseConfigured, supabase, supabasePublishableKey, supabaseUrl } from '../lib/supabase.js';
 
 const TORRENT_API = String(import.meta.env.VITE_TORRENT_SERVICE_URL || 'https://torrent-ntdm.onrender.com').replace(/\/+$/, '');
+const MAX_TEXT_FILES = 100;
+const MAX_MAGNETS_PER_TEXT_FILE = 30;
+const MAX_TEXT_IMPORT_BYTES = 10 * 1024 * 1024;
 
 function formatBytes(value) {
   const bytes = Number(value) || 0;
@@ -63,6 +67,8 @@ export default function DownloadsPage({ Header, Footer }) {
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const [autoChecking, setAutoChecking] = useState(false);
+  const [fileImporting, setFileImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState(null);
   const [message, setMessage] = useState('');
   const [messageError, setMessageError] = useState(false);
   const [serviceReady, setServiceReady] = useState(null);
@@ -247,29 +253,104 @@ export default function DownloadsPage({ Header, Footer }) {
     const files = Array.from(input.files || []);
     input.value = '';
     if (!files.length) return;
-    const totalBytes = files.reduce((sum, file) => sum + Number(file.size || 0), 0);
-    if (totalBytes > 10 * 1024 * 1024) {
-      setMessage('The selected text files are larger than 10 MB. Split the list into smaller files and try again.');
+    if (files.length > MAX_TEXT_FILES) {
+      setMessage('You can import a maximum of 100 .txt files at a time. Select 100 files or fewer.');
       setMessageError(true);
       return;
     }
     if (files.some(file => !/\.txt$/i.test(file.name) && file.type !== 'text/plain')) {
-      setMessage('Please select plain-text .txt files.');
+      setMessage('Please select plain-text .txt files only.');
       setMessageError(true);
       return;
     }
-    try {
-      const contents = await Promise.all(files.map(file => file.text()));
-      const combined = contents.filter(Boolean).join('\n');
-      setPasted(current => [current.trim(), combined].filter(Boolean).join('\n'));
-      const detected = contents.reduce((count, content) => count + parseTorrentBatch(content).length, 0);
-      setMessage(files.length + ' text file' + (files.length === 1 ? '' : 's') + ' loaded · ' + detected + ' magnet' + (detected === 1 ? '' : 's') + ' detected. Review the list, then press Import.');
-      setMessageError(false);
-    } catch {
-      setMessage('AniOrbit could not read one of those text files. Try saving it as UTF-8 .txt and select it again.');
+    const totalBytes = files.reduce((sum, file) => sum + Number(file.size || 0), 0);
+    if (totalBytes > MAX_TEXT_IMPORT_BYTES) {
+      setMessage('The selected text files are larger than 10 MB total. Split the list into smaller imports and try again.');
       setMessageError(true);
+      return;
     }
-  }, []);
+
+    setFileImporting(true);
+    setMessageError(false);
+    setImportProgress({ fileNumber: 0, totalFiles: files.length, fileName: 'Starting…', added: 0, checked: 0 });
+    let added = 0, duplicates = 0, rejected = 0, detected = 0, skipped = 0, checked = 0;
+    let processedFiles = 0, readErrors = 0, stopped = false, stopReason = '';
+
+    try {
+      // Process each selected TXT file fully before reading the next one.
+      for (let index = 0; index < files.length; index += 1) {
+        const file = files[index];
+        setImportProgress({ fileNumber: index + 1, totalFiles: files.length, fileName: file.name, added, checked });
+        let contents;
+        try {
+          contents = await file.text();
+        } catch {
+          readErrors += 1;
+          processedFiles += 1;
+          continue;
+        }
+
+        const allSources = parseTorrentBatch(contents);
+        detected += allSources.length;
+        const sources = allSources.slice(0, MAX_MAGNETS_PER_TEXT_FILE);
+        skipped += Math.max(0, allSources.length - MAX_MAGNETS_PER_TEXT_FILE);
+        const records = sources.map(source => {
+          const parsed = classifyTorrentSource(source);
+          return { source, label: parsed.title || parsed.releaseName, organization: { ...parsed, languageHints: parsed.audioLanguages || [] } };
+        });
+        const queued = queueTorrentSources(records);
+        if (!queued.ok) {
+          stopped = true;
+          stopReason = queued.reason || 'The library could not save more magnets.';
+          break;
+        }
+
+        added += queued.added.length;
+        duplicates += queued.duplicates.length;
+        rejected += queued.rejected;
+        processedFiles += 1;
+        refreshItems();
+        setImportProgress({ fileNumber: index + 1, totalFiles: files.length, fileName: file.name, magnetsInFile: sources.length, added, checked });
+
+        if (session && queued.pending.length) {
+          setAutoChecking(true);
+          setMessage('TXT ' + (index + 1) + ' of ' + files.length + ': checking ' + queued.pending.length + ' magnet' + (queued.pending.length === 1 ? '' : 's') + ' from ' + file.name + '…');
+          const ok = await checkEntries(queued.pending);
+          setAutoChecking(false);
+          if (!ok) {
+            stopped = true;
+            stopReason = 'Availability checking stopped after a failed request. Magnets already imported are saved.';
+            break;
+          }
+          checked += queued.pending.length;
+        }
+      }
+    } finally {
+      setAutoChecking(false);
+      setFileImporting(false);
+      setImportProgress(null);
+      refreshItems();
+    }
+
+    const summary = 'TXT import: ' + processedFiles + '/' + files.length + ' files processed · ' + added + ' new magnets added'
+      + (duplicates ? ' · ' + duplicates + ' duplicates skipped' : '')
+      + (rejected ? ' · ' + rejected + ' not added (library limit)' : '')
+      + (skipped ? ' · ' + skipped + ' extra magnet' + (skipped === 1 ? '' : 's') + ' skipped (30 per TXT maximum)' : '')
+      + (readErrors ? ' · ' + readErrors + ' files could not be read' : '')
+      + '.';
+    if (stopped) {
+      setMessage(summary + ' ' + stopReason);
+      setMessageError(true);
+    } else if (!detected) {
+      setMessage(summary + ' No valid magnet links were found in those files.');
+      setMessageError(true);
+    } else {
+      setMessage(summary + (session
+        ? ' Checked ' + checked + ' pending magnets. Each TXT file was handled in order.'
+        : ' Sign in to check peer availability. Each TXT file was imported in order.'));
+      setMessageError(readErrors > 0 || rejected > 0);
+    }
+  }, [session, checkEntries, refreshItems]);
 
   const importBatch = useCallback(async (rawText = pasted) => {
     const sources = parseTorrentBatch(rawText);
@@ -344,19 +425,23 @@ export default function DownloadsPage({ Header, Footer }) {
     }
   }, [pasted, refreshItems, checkEntries, session]);
 
-  const startDownload = useCallback(async (item, automatic = false) => {
+  const startDownload = useCallback(async (item, automatic = false, selection = {}) => {
     if (!item || busy) return;
     setBusy(true);
     setMessageError(false);
-    setMessage(automatic ? 'Preparing your automatic download…' : 'Connecting to the torrent and preparing the file…');
+    setMessage(automatic ? 'Preparing your selected episode…' : 'Connecting to the torrent and preparing the selected file…');
     try {
       const organization = item.organization || {};
+      const rawFileIndex = selection.fileIndex ?? organization.fileIndex;
+      const fileIndex = rawFileIndex !== undefined && rawFileIndex !== null && rawFileIndex !== ''
+        && Number.isInteger(Number(rawFileIndex)) && Number(rawFileIndex) >= 0 ? Number(rawFileIndex) : undefined;
+      const selectedEpisode = selection.episode ?? organization.episode;
       const result = await requestApi('/api/downloads', {
         source: item.source,
-        title: organization.title || item.name,
-        episode: Number(organization.episode) || null,
-        fileIndex: Number.isInteger(Number(organization.fileIndex)) ? Number(organization.fileIndex) : undefined,
-        mediaType: organization.mediaType || null
+        title: selection.title || organization.title || item.name,
+        episode: Number(selectedEpisode) || null,
+        fileIndex,
+        mediaType: selection.mediaType || organization.mediaType || null
       });
       updateTorrentLibraryEntry(item.id, { lastDownloadAt: new Date().toISOString() });
       refreshItems();
@@ -376,6 +461,28 @@ export default function DownloadsPage({ Header, Footer }) {
     }
   }, [busy, requestApi, refreshItems]);
 
+  const downloadOrganizedFile = useCallback((file) => {
+    if (!file) return;
+    const torrentItem = readTorrentLibrary().find(item => item.id === file.torrentId);
+    if (!torrentItem) {
+      setMessage('That torrent is no longer in your library. Recheck the release and try again.');
+      setMessageError(true);
+      return;
+    }
+    const rawFileIndex = file.fileIndex !== undefined && file.fileIndex !== null ? file.fileIndex : file.index;
+    if (rawFileIndex === undefined || rawFileIndex === null || rawFileIndex === '' || !Number.isInteger(Number(rawFileIndex)) || Number(rawFileIndex) < 0) {
+      setMessage('AniOrbit could not identify the exact file in this torrent. Recheck its metadata and try again.');
+      setMessageError(true);
+      return;
+    }
+    startDownload(torrentItem, false, {
+      title: file.name || file.title || torrentItem.name,
+      episode: file.episode || null,
+      fileIndex: Number(rawFileIndex),
+      mediaType: file.mediaType || torrentItem.organization?.mediaType || null
+    });
+  }, [startDownload]);
+
   const playFile = useCallback(async (file) => {
     if (!file || playerBusy) return;
     const torrentItem = readTorrentLibrary().find(item => item.id === file.torrentId);
@@ -393,7 +500,7 @@ export default function DownloadsPage({ Header, Footer }) {
         source: torrentItem.source,
         title: file.title || organization.title || torrentItem.name,
         episode: Number(file.episode) || Number(organization.episode) || null,
-        fileIndex: Number(file.fileIndex ?? file.index),
+        fileIndex: file.fileIndex !== undefined && file.fileIndex !== null ? Number(file.fileIndex) : Number(file.index),
         mediaType: file.mediaType || organization.mediaType || null
       });
       setActivePlayer({
@@ -426,9 +533,19 @@ export default function DownloadsPage({ Header, Footer }) {
     if (!autoDownloadId || !authReady || autoStarted.current) return;
     const item = items.find(entry => entry.id === autoDownloadId);
     if (!item) return;
+    const rawFileIndex = searchParams.get('fileIndex');
+    const parsedFileIndex = rawFileIndex !== null && rawFileIndex.trim() !== '' ? Number(rawFileIndex) : undefined;
+    const rawEpisode = searchParams.get('episode');
+    const parsedEpisode = rawEpisode !== null && rawEpisode.trim() !== '' ? Number(rawEpisode) : undefined;
+    const selection = {
+      title: searchParams.get('downloadTitle') || undefined,
+      episode: Number.isInteger(parsedEpisode) && parsedEpisode > 0 ? parsedEpisode : undefined,
+      fileIndex: Number.isInteger(parsedFileIndex) && parsedFileIndex >= 0 ? parsedFileIndex : undefined,
+      mediaType: searchParams.get('mediaType') || undefined
+    };
     autoStarted.current = true;
-    startDownload(item, true);
-  }, [autoDownloadId, authReady, items, startDownload]);
+    startDownload(item, true, selection);
+  }, [autoDownloadId, authReady, items, searchParams, startDownload]);
 
   const removeEntry = id => {
     const next = removeTorrentLibraryEntry(id);
@@ -454,11 +571,16 @@ export default function DownloadsPage({ Header, Footer }) {
       <div className="ao-download-file-row">
         <label className="ao-download-file-button">
           Add .txt files
-          <input type="file" accept=".txt,text/plain" multiple aria-label="Add magnet text files" onChange={loadTextFiles} />
+          <input type="file" accept=".txt,text/plain" multiple aria-label="Add magnet text files" onChange={loadTextFiles} disabled={fileImporting || checking || autoChecking} />
         </label>
-        <span>Text files are read on this device · maximum 10 MB total</span>
+        <span>Up to 100 TXT files · 30 magnets per file · 10 MB total · processed one file at a time</span>
       </div>
-      <div className="ao-download-import-actions"><span>Up to 1,000 unique magnets in your library · checks run 30 at a time</span><button type="button" onClick={() => importBatch()} disabled={!parsedCount || checking || autoChecking}>Import {parsedCount || ''} magnet{parsedCount === 1 ? '' : 's'}</button></div>
+      <div className="ao-download-import-actions"><span>Up to 3,000 unique magnets in your library · checks run in groups of 30</span><button type="button" onClick={() => importBatch()} disabled={!parsedCount || checking || autoChecking || fileImporting}>Import {parsedCount || ''} magnet{parsedCount === 1 ? '' : 's'}</button></div>
+      {importProgress && <div className="ao-download-import-progress" role="status">
+        <div><strong>Processing TXT {importProgress.fileNumber} of {importProgress.totalFiles}</strong><span>{importProgress.fileName}</span></div>
+        <div className="ao-download-import-progress-track"><i style={{ width: (importProgress.fileNumber / importProgress.totalFiles * 100) + '%' }} /></div>
+        <small>{importProgress.magnetsInFile || 0} magnets in this file · {importProgress.added || 0} added · {importProgress.checked || 0} checked so far</small>
+      </div>
     </section>
 
     {message && <p className={'ao-download-message'+(messageError ? ' is-error' : '')} role="status">{message}</p>}
@@ -476,13 +598,16 @@ export default function DownloadsPage({ Header, Footer }) {
         <div className="ao-download-group-heading"><h3>{group.title}</h3><span>{group.files.length} file{group.files.length === 1 ? '' : 's'}</span></div>
         <div className="ao-download-media-list">{group.files.map(file => <div className="ao-download-media-row" key={file.torrentId + ':' + String(file.fileIndex ?? file.index) + ':' + file.name}>
           <div><strong>{file.season || file.episode ? 'Season ' + (file.season || 1) + ' · Episode ' + (file.episode || '?') : file.name}</strong><small>{file.name} · {(file.languageHints || []).join(' / ') || 'Language not tagged'} · {formatBytes(file.size)}</small></div>
-          <button type="button" onClick={() => playFile(file)} disabled={!serviceReady || playerBusy || (file.fileIndex === null && file.index === undefined)}>{playerBusy ? 'Preparing…' : 'Play'}</button>
+          <div className="ao-download-media-actions">
+            <button type="button" className="ao-download-media-download" onClick={() => downloadOrganizedFile(file)} disabled={!serviceReady || busy || (file.fileIndex === null && file.index === undefined)}>{busy ? 'Preparing…' : 'Download'}</button>
+            <button type="button" className="ao-download-media-play" onClick={() => playFile(file)} disabled={!serviceReady || playerBusy || (file.fileIndex === null && file.index === undefined)}>{playerBusy ? 'Preparing…' : 'Play'}</button>
+          </div>
         </div>)}</div>
       </article>)}
     </section>}
 
     <section className="ao-download-library">
-      <div className="ao-download-section-title"><div><span className="ao-download-kicker">SAVED IN THIS BROWSER</span><h2>Imported catalogue</h2></div><div className="ao-download-library-actions"><span>{items.length} / 1,000 saved · {uncheckedCount} unchecked</span><button type="button" onClick={() => checkEntries(items)} disabled={!uncheckedCount || checking || autoChecking}>{autoChecking ? 'Auto-checking…' : checking ? 'Checking…' : 'Check next 30'}</button></div></div>
+      <div className="ao-download-section-title"><div><span className="ao-download-kicker">SAVED IN THIS BROWSER</span><h2>Imported catalogue</h2></div><div className="ao-download-library-actions"><span>{items.length} / 1,000 saved · {uncheckedCount} unchecked</span><button type="button" onClick={() => checkEntries(items)} disabled={!uncheckedCount || checking || autoChecking || fileImporting}>{autoChecking ? 'Auto-checking…' : checking ? 'Checking…' : 'Check next 30'}</button></div></div>
       {!items.length ? <div className="ao-download-empty"><span>↓</span><h3>Your catalogue is empty</h3><p>Paste your magnet links above to build your private download library.</p></div> :
         <div className="ao-download-list">{items.map(item => {
           const organization = item.organization || {};

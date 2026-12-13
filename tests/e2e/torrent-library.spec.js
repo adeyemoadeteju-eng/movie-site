@@ -210,6 +210,10 @@ test('episode Download selects the imported English torrent for that title and e
       peerCount: 2,
       connectedPeerCount: 2,
       checkedAt: new Date().toISOString(),
+      files: [
+        { index: 0, name: 'Sample Anime S01E01.mkv', size: 1200 },
+        { index: 7, name: 'Sample Anime S01E02.mkv', size: 1400 }
+      ],
       organization: {
         title: 'Sample Anime',
         season: 1,
@@ -251,7 +255,7 @@ test('episode Download selects the imported English torrent for that title and e
   await page.goto('/movie-site/#/anime/123');
   await expect(page.getByRole('heading', { name: 'Sample Anime' })).toBeVisible();
   await page.getByRole('button', { name: 'Download', exact: true }).click();
-  await expect(page).toHaveURL(/#\/downloads\?autodownload=/);
+  await expect(page).toHaveURL(/#\/downloads\?.*autodownload=.*episode=2.*fileIndex=7/);
 
   const queued = await page.evaluate(() => {
     const entries = JSON.parse(localStorage.getItem('aniorbit-torrent-library-v1') || '[]');
@@ -294,39 +298,65 @@ test('Downloads page restores the saved private catalogue', async ({ page }) => 
 });
 
 
-test('Downloads page imports magnet links from a plain-text file', async ({ page }) => {
+test('Downloads page imports multiple TXT files sequentially and limits each file to 30 magnets', async ({ page }) => {
   await page.route('https://torrent-ntdm.onrender.com/healthz', route => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true })
   }));
-
-  const first = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=TXT+Anime+S01E01+1080p+ENG';
-  const second = 'magnet:?xt=urn:btih:1123456789abcdef0123456789abcdef01234567&dn=TXT+Anime+S01E02+1080p+ENG';
-  const text = [
-    '# AniOrbit magnet list',
-    'First episode',
-    first,
-    'Second episode: ' + second,
-    '# Notes are ignored by the parser'
-  ].join('\n');
-
+  const makeMagnet = number => 'magnet:?xt=urn:btih:' + number.toString(16).padStart(40, '0') + '&dn=TXT+Anime+S01E' + String(number).padStart(2, '0') + '+1080p+ENG';
+  const firstFileMagnets = Array.from({ length: 31 }, (_, index) => makeMagnet(index + 1));
+  const secondFileMagnets = [makeMagnet(80), makeMagnet(81)];
   await page.goto('/movie-site/#/downloads');
-  await page.getByLabel('Add magnet text files').setInputFiles({
-    name: 'my-magnets.txt',
-    mimeType: 'text/plain',
-    buffer: Buffer.from(text)
-  });
-  expect(await page.getByLabel('Bulk magnet links').inputValue()).toContain(first);
-  await expect(page.getByRole('button', { name: 'Import 2 magnets' })).toBeEnabled();
-  await page.getByRole('button', { name: 'Import 2 magnets' }).click();
-
-  await expect(page.getByRole('heading', { name: 'TXT Anime' })).toHaveCount(2);
-  await expect(page.locator('.ao-download-item')).toHaveCount(2);
-  const savedSources = await page.evaluate(() =>
-    JSON.parse(localStorage.getItem('aniorbit-torrent-library-v1') || '[]').map(item => item.source)
-  );
-  expect(savedSources.sort()).toEqual([first, second].sort());
+  await page.getByLabel('Add magnet text files').setInputFiles([
+    { name: 'part-01.txt', mimeType: 'text/plain', buffer: Buffer.from(firstFileMagnets.join('\\n')) },
+    { name: 'part-02.txt', mimeType: 'text/plain', buffer: Buffer.from(secondFileMagnets.join('\\n')) }
+  ]);
+  await expect(page.locator('.ao-download-item')).toHaveCount(32);
+  await expect(page.getByRole('status').filter({ hasText: 'TXT import: 2/2 files processed' })).toContainText('1 extra magnet skipped');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('aniorbit-torrent-library-v1') || '[]'));
+  expect(saved).toHaveLength(32);
+  expect(saved.some(item => item.source.includes('dn=TXT+Anime+S01E31'))).toBe(false);
+  expect(saved.some(item => item.source.includes('dn=TXT+Anime+S01E80'))).toBe(true);
 });
 
+test('Downloads page refuses more than 100 TXT files in one import', async ({ page }) => {
+  await page.route('https://torrent-ntdm.onrender.com/healthz', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true })
+  }));
+  await page.goto('/movie-site/#/downloads');
+  const files = Array.from({ length: 101 }, (_, index) => ({
+    name: 'list-' + index + '.txt', mimeType: 'text/plain', buffer: Buffer.from('')
+  }));
+  await page.getByLabel('Add magnet text files').setInputFiles(files);
+  await expect(page.getByRole('status')).toContainText('maximum of 100 .txt files');
+  await expect(page.locator('.ao-download-item')).toHaveCount(0);
+});
+
+test('organized episode files each have their own Download and Play buttons', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('aniorbit-torrent-library-v1', JSON.stringify([{
+      id: 'organized-season-pack',
+      name: 'Sample Anime complete season ENG',
+      source: 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sample+Anime+complete+season+ENG',
+      availability: 'online',
+      peerCount: 3,
+      files: [
+        { index: 0, name: 'Sample Anime S01E01.mkv', size: 1200 },
+        { index: 7, name: 'Sample Anime S01E07.mkv', size: 1400 }
+      ],
+      organization: { title: 'Sample Anime', mediaType: 'collection', languageHints: ['English'] }
+    }]));
+  });
+  await page.route('https://torrent-ntdm.onrender.com/healthz', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true })
+  }));
+  await page.goto('/movie-site/#/downloads');
+  const rows = page.locator('.ao-download-media-row');
+  await expect(rows).toHaveCount(2);
+  for (let index = 0; index < 2; index += 1) {
+    await expect(rows.nth(index).getByRole('button', { name: 'Download' })).toBeEnabled();
+    await expect(rows.nth(index).getByRole('button', { name: 'Play' })).toBeEnabled();
+  }
+});
 
 test('episode download button appears automatically when an imported title finds peers', async ({ page }) => {
   const magnet = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sample+Anime+S01E02+1080p+ENG+AAC';

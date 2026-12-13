@@ -3,7 +3,7 @@ import { classifyAnimeFile, classifyTorrentSource } from './anime-media-organize
 export const TORRENT_LIBRARY_KEY = 'aniorbit-torrent-library-v1';
 export const TORRENT_LIBRARY_CHANGE_EVENT = 'aniorbit-torrent-library-change';
 const LEGACY_LIBRARY_KEY = 'aniorbit-webtorrent-queue-v1';
-export const MAX_TORRENT_LIBRARY_SIZE = 1000;
+export const MAX_TORRENT_LIBRARY_SIZE = 3000;
 
 function base32BtihToHex(value) {
   const alphabet = 'abcdefghijklmnopqrstuvwxyz234567';
@@ -308,7 +308,7 @@ export function queueTorrentSource(value, label, organization = {}) {
       if (organization.season && !previousOrganization.season) {
         existing.organization.season = Number(organization.season);
       }
-      if (Number.isInteger(Number(organization.fileIndex)) && !Number.isInteger(Number(previousOrganization.fileIndex))) {
+      if (organization.fileIndex !== undefined && organization.fileIndex !== null && organization.fileIndex !== '' && Number.isInteger(Number(organization.fileIndex)) && Number(organization.fileIndex) >= 0) {
         existing.organization.fileIndex = Number(organization.fileIndex);
       }
       if (organization.fileName && !previousOrganization.fileName) {
@@ -319,7 +319,7 @@ export function queueTorrentSource(value, label, organization = {}) {
     }
 
     if (queue.length >= MAX_TORRENT_LIBRARY_SIZE) {
-      return { ok: false, reason: 'Your AniOrbit library is full (1,000 torrents). Remove an item before adding more.' };
+      return { ok: false, reason: 'Your AniOrbit library is full (3,000 torrents). Remove an item before adding more.' };
     }
 
     const entry = {
@@ -335,5 +335,85 @@ export function queueTorrentSource(value, label, organization = {}) {
     return { ok: true, duplicate: false, entry };
   } catch {
     return { ok: false, reason: 'AniOrbit could not save the catalogue in this browser. Check your browser storage settings.' };
+  }
+}
+
+
+/** Insert several user-provided magnets with a single localStorage write. */
+export function queueTorrentSources(records = []) {
+  try {
+    const queue = readTorrentLibrary();
+    const byHash = new Map();
+    for (const item of queue) {
+      const hash = torrentInfoHash(item.source);
+      if (hash) byHash.set(hash, item);
+    }
+    const added = [];
+    const duplicates = [];
+    const pending = [];
+    let rejected = 0;
+
+    for (const record of Array.isArray(records) ? records : []) {
+      const source = normalizeTorrentSource(record?.source);
+      if (!source) {
+        rejected += 1;
+        continue;
+      }
+      const organization = record?.organization && typeof record.organization === 'object' ? record.organization : {};
+      const parsed = classifyTorrentSource(source);
+      const context = {
+        ...parsed,
+        ...organization,
+        title: String(organization.title || parsed.title || record?.label || 'Needs review').trim().slice(0, 180),
+        languageHints: Array.isArray(organization.languageHints) && organization.languageHints.length
+          ? organization.languageHints
+          : parsed.audioLanguages
+      };
+      const hash = torrentInfoHash(source);
+      const existing = hash ? byHash.get(hash) : null;
+      if (existing) {
+        const previousOrganization = existing.organization || {};
+        existing.organization = { ...context, ...previousOrganization };
+        for (const key of ['animeId', 'episode', 'season', 'fileIndex', 'fileName']) {
+          const value = organization[key];
+          if (value === undefined || value === null || value === '') continue;
+          if (['episode', 'season', 'fileIndex'].includes(key)) {
+            const numeric = Number(value);
+            if (Number.isInteger(numeric) && numeric >= 0) existing.organization[key] = numeric;
+          } else {
+            existing.organization[key] = String(value);
+          }
+        }
+        duplicates.push(existing);
+        if (!existing.checkedAt || ['unknown', 'checking', 'error', 'unreachable'].includes(existing.availability || 'unknown')) pending.push(existing);
+        continue;
+      }
+      if (queue.length >= MAX_TORRENT_LIBRARY_SIZE) {
+        rejected += 1;
+        continue;
+      }
+      const entry = {
+        id: crypto.randomUUID?.() || 'torrent-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+        name: String(record?.label || context.title || 'Imported torrent').trim().slice(0, 180),
+        source,
+        organization: context,
+        availability: 'unknown',
+        peerCount: 0,
+        importedAt: new Date().toISOString()
+      };
+      queue.push(entry);
+      if (hash) byHash.set(hash, entry);
+      added.push(entry);
+      pending.push(entry);
+    }
+    if (added.length || duplicates.length) saveTorrentLibrary(queue);
+    return { ok: true, added, duplicates, pending, rejected, items: queue };
+  } catch {
+    return {
+      ok: false, added: [], duplicates: [], pending: [],
+      rejected: Array.isArray(records) ? records.length : 0,
+      items: readTorrentLibrary(),
+      reason: 'AniOrbit could not save the catalogue in this browser. Check browser storage space and settings.'
+    };
   }
 }

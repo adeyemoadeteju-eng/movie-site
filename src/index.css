@@ -2748,3 +2748,35 @@ body{background:#101113}
  .ao-tile-download{min-height:36px;font-size:10px}
  .ao-episode-download-pending{width:100%;padding:10px}
 }
+
+
+/* Cleaner per-file download controls and sequential TXT import progress */
+.ao-download-group{padding:16px;border:1px solid #292c36;border-radius:10px;background:linear-gradient(145deg,#151720,#111319)}
+.ao-download-group-heading{padding-bottom:10px;border-bottom:1px solid #292c36}
+.ao-download-media-list{gap:7px;margin-top:12px}
+.ao-download-media-row{align-items:center;padding:12px 13px;border:1px solid #292c36;border-radius:8px;background:#11131a;transition:border-color .18s,background .18s}
+.ao-download-media-row:hover{border-color:#45445d;background:#151722}
+.ao-download-media-row>div{gap:6px}
+.ao-download-media-row strong{font-size:11px;line-height:1.45;color:#e4e2ee}
+.ao-download-media-row small{font-size:9px;color:#9295a2}
+.ao-download-media-actions{display:flex;align-items:center;gap:7px;flex:none}
+.ao-download-media-row .ao-download-media-actions button{min-width:82px;padding:8px 12px;border-radius:6px}
+.ao-download-media-row .ao-download-media-download{border-color:#4e745e;background:#20382a;color:#c3ecd0}
+.ao-download-media-row .ao-download-media-download:hover{border-color:#6b9b7d;background:#294734}
+.ao-download-media-row .ao-download-media-play{border-color:#454153;background:#242333;color:#d2cdec}
+.ao-download-import-progress{display:grid;gap:8px;margin-top:14px;padding:12px 14px;border:1px solid #343344;border-radius:8px;background:#11121a}
+.ao-download-import-progress>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ao-download-import-progress strong{color:#e4e1f4;font-size:10px}
+.ao-download-import-progress>div:first-child span{overflow:hidden;color:#999ba7;font-size:10px;text-overflow:ellipsis;white-space:nowrap}
+.ao-download-import-progress-track{height:5px;overflow:hidden;border-radius:999px;background:#292a34}
+.ao-download-import-progress-track i{display:block;height:100%;border-radius:inherit;background:#8e86c9;transition:width .2s}
+.ao-download-import-progress small{color:#898c98;font-size:9px}
+.ao-download-file-row>span{max-width:100%;line-height:1.5}
+.ao-download-library-actions{flex-wrap:wrap}
+@media(max-width:760px){
+ .ao-download-group{padding:12px}
+ .ao-download-media-row{align-items:flex-start;flex-direction:column;gap:10px}
+ .ao-download-media-actions{width:100%}
+ .ao-download-media-row .ao-download-media-actions button{flex:1}
+ .ao-download-import-progress>div:first-child{align-items:flex-start;flex-direction:column;gap:4px}
+}

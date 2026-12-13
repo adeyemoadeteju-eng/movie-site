@@ -513,7 +513,7 @@ async function handle(req, res) {
       const body = await readJson(req);
       const raw = Array.isArray(body.sources) ? body.sources : [];
       if (!raw.length) return send(res, 400, { error: 'Paste one or more magnet links first.' });
-      if (raw.length > MAX_BATCH) return send(res, 400, { error: 'Availability checks are limited to 30 magnets per batch. Your full library can still hold 1,000.' });
+      if (raw.length > MAX_BATCH) return send(res, 400, { error: 'Availability checks are limited to 30 magnets per batch. Your full library can still hold 3,000.' });
       const sources = raw.map(normalizeTorrentMagnet);
       const results = await checkMagnets(sources);
       return send(res, 200, { results });
