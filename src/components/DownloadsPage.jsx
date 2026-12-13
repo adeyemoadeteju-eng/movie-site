@@ -580,7 +580,7 @@ export default function DownloadsPage({ Header, Footer }) {
         <div><strong>Processing TXT {importProgress.fileNumber} of {importProgress.totalFiles}</strong><span>{importProgress.fileName}</span></div>
         <div className="ao-download-import-progress-track"><i style={{ width: (importProgress.fileNumber / importProgress.totalFiles * 100) + '%' }} /></div>
         <small>{importProgress.magnetsInFile || 0} magnets in this file · {importProgress.added || 0} added · {importProgress.checked || 0} checked so far</small>
-      </div>
+      </div>}
     </section>
 
     {message && <p className={'ao-download-message'+(messageError ? ' is-error' : '')} role="status">{message}</p>}
