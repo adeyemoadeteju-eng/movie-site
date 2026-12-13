@@ -113,14 +113,23 @@ export default function DownloadsPage({ Header, Footer }) {
     if (!entries.length) return;
     setChecking(true);
     setMessageError(false);
-    setMessage('Checking imported magnets for responding peers…');
+    const sources = new Set(entries.map(item => item.source));
+    const pending = readTorrentLibrary().map(item => sources.has(item.source)
+      ? { ...item, availability: 'checking', availabilityMessage: '' }
+      : item);
+    saveTorrentLibrary(pending);
+    setItems(pending);
+    setMessage('Checking availability in parallel…');
     try {
       const result = await requestApi('/api/torrents/check', { sources: entries.map(item => item.source) });
+      const bySource = new Map(entries.map((entry, index) => [
+        entry.source,
+        result.results?.[index] || { status: 'error', message: 'No result returned.' }
+      ]));
       const current = readTorrentLibrary();
       const updated = current.map(item => {
-        const index = entries.findIndex(entry => entry.source === item.source);
-        if (index < 0) return item;
-        const status = result.results?.[index] || { status: 'error', message: 'No result returned.' };
+        const status = bySource.get(item.source);
+        if (!status) return item;
         return {
           ...item,
           availability: status.status || 'error',
@@ -133,10 +142,17 @@ export default function DownloadsPage({ Header, Footer }) {
       });
       saveTorrentLibrary(updated);
       setItems(updated);
-      const online = result.results?.filter(item => item?.status === 'online').length || 0;
-      const unavailable = result.results?.filter(item => ['no-peers', 'unreachable'].includes(item?.status)).length || 0;
-      setMessage(online + ' responding · ' + unavailable + ' with no peers or metadata response. No response does not prove a torrent is permanently dead.');
+      const results = result.results || [];
+      const online = results.filter(item => item?.status === 'online').length;
+      const unavailable = results.filter(item => ['no-peers', 'unreachable'].includes(item?.status)).length;
+      const failed = results.filter(item => item?.status === 'error').length;
+      setMessage(online + ' responding · ' + unavailable + ' with no peers/metadata · ' + failed + ' checks failed. No response does not prove a torrent is permanently dead.');
     } catch (error) {
+      const updated = readTorrentLibrary().map(item => sources.has(item.source)
+        ? { ...item, availability: 'error', availabilityMessage: error.message || 'Availability check failed.' }
+        : item);
+      saveTorrentLibrary(updated);
+      setItems(updated);
       setMessage(error.message || 'Availability checks could not be completed.');
       setMessageError(true);
     } finally {
@@ -144,10 +160,39 @@ export default function DownloadsPage({ Header, Footer }) {
     }
   }, [requestApi]);
 
-  const importBatch = useCallback(async () => {
-    const sources = parseTorrentBatch(pasted);
+  const loadTextFiles = useCallback(async (event) => {
+    const input = event.currentTarget;
+    const files = Array.from(input.files || []);
+    input.value = '';
+    if (!files.length) return;
+    const totalBytes = files.reduce((sum, file) => sum + Number(file.size || 0), 0);
+    if (totalBytes > 2 * 1024 * 1024) {
+      setMessage('The selected text files are larger than 2 MB. Split the list into smaller files and try again.');
+      setMessageError(true);
+      return;
+    }
+    if (files.some(file => !/\.txt$/i.test(file.name) && file.type !== 'text/plain')) {
+      setMessage('Please select plain-text .txt files.');
+      setMessageError(true);
+      return;
+    }
+    try {
+      const contents = await Promise.all(files.map(file => file.text()));
+      const combined = contents.filter(Boolean).join('\n');
+      setPasted(current => [current.trim(), combined].filter(Boolean).join('\n'));
+      const detected = contents.reduce((count, content) => count + parseTorrentBatch(content).length, 0);
+      setMessage(files.length + ' text file' + (files.length === 1 ? '' : 's') + ' loaded · ' + detected + ' magnet' + (detected === 1 ? '' : 's') + ' detected. Review the list, then press Import.');
+      setMessageError(false);
+    } catch {
+      setMessage('AniOrbit could not read one of those text files. Try saving it as UTF-8 .txt and select it again.');
+      setMessageError(true);
+    }
+  }, []);
+
+  const importBatch = useCallback(async (rawText = pasted) => {
+    const sources = parseTorrentBatch(rawText);
     if (!sources.length) {
-      setMessage('No valid magnet links were detected. Paste the full magnet:? strings directly together; spaces are not required.');
+      setMessage('No valid magnet links were detected. Paste magnets or load a .txt file containing magnet links.');
       setMessageError(true);
       return;
     }
@@ -157,20 +202,27 @@ export default function DownloadsPage({ Header, Footer }) {
       return;
     }
     const added = [];
+    let duplicates = 0;
     for (const source of sources) {
       const parsed = classifyTorrentSource(source);
       const saved = queueTorrentSource(source, parsed.title || parsed.releaseName, {
         ...parsed,
         languageHints: parsed.audioLanguages || []
       });
-      if (saved.ok) added.push(saved.entry);
+      if (saved.ok && saved.duplicate) duplicates += 1;
+      else if (saved.ok) added.push(saved.entry);
     }
     setPasted('');
     refreshItems();
     setMessageError(false);
-    setMessage(sources.length + ' magnet' + (sources.length === 1 ? '' : 's') + ' imported into this browser’s private catalogue.');
-    if (added.length) await checkEntries(added);
-  }, [pasted, refreshItems, checkEntries]);
+    setMessage(added.length + ' new magnet' + (added.length === 1 ? '' : 's') + ' saved' + (duplicates ? ' · ' + duplicates + ' already in your catalogue' : '') + '.');
+    if (added.length && session) {
+      // Do not make import wait for peer checks; the saved catalogue is usable immediately.
+      void checkEntries(added);
+    } else if (added.length) {
+      setMessage(added.length + ' new magnets saved. Sign in to check peer availability.');
+    }
+  }, [pasted, refreshItems, checkEntries, session]);
 
   const startDownload = useCallback(async (item, automatic = false) => {
     if (!item || busy) return;
@@ -220,7 +272,7 @@ export default function DownloadsPage({ Header, Footer }) {
 
   return <><Header showSearch={false} /><main className="ao-downloads-page">
     <section className="ao-downloads-hero">
-      <div><span className="ao-discovery-kicker">YOUR PRIVATE LIBRARY</span><h1>Downloads</h1><p>Import magnet links in one paste. AniOrbit checks peer availability, matches titles and episodes, and sends selected files to your browser.</p></div>
+      <div><span className="ao-discovery-kicker">YOUR PRIVATE LIBRARY</span><h1>Downloads</h1><p>Paste magnet links or load a .txt list. Magnets are saved first, peer checks run separately, and matching anime downloads are sent to your browser.</p></div>
       <div className={'ao-download-service'+(serviceReady ? ' is-ready' : serviceReady === false ? ' is-offline' : '')}>
         <span className="ao-download-service-dot" />
         <span>{serviceReady === null ? 'Checking service' : serviceReady ? 'Download service online' : 'Download service unavailable'}</span>
@@ -231,7 +283,14 @@ export default function DownloadsPage({ Header, Footer }) {
       <div className="ao-download-section-title"><div><span className="ao-download-kicker">BULK IMPORT</span><h2>Paste your magnets</h2></div><span>{parsedCount} detected</span></div>
       <p>Paste full magnet links exactly as copied. They can run together with no spaces or line breaks; tracker parameters are kept intact.</p>
       <textarea value={pasted} onChange={event => setPasted(event.target.value)} rows={7} placeholder="magnet:?xt=urn:btih:...&dn=Release+Name&tr=...&#10;magnet:?xt=urn:btih:...&dn=Another+Release&tr=..." aria-label="Bulk magnet links" spellCheck="false" />
-      <div className="ao-download-import-actions"><span>Up to 30 magnets per import</span><button type="button" onClick={importBatch} disabled={!parsedCount || checking}>Import {parsedCount || ''} magnet{parsedCount === 1 ? '' : 's'}</button></div>
+      <div className="ao-download-file-row">
+        <label className="ao-download-file-button">
+          Add .txt files
+          <input type="file" accept=".txt,text/plain" multiple aria-label="Add magnet text files" onChange={loadTextFiles} />
+        </label>
+        <span>Text files are read on this device · maximum 2 MB total</span>
+      </div>
+      <div className="ao-download-import-actions"><span>Up to 30 magnets per import · checks run separately</span><button type="button" onClick={() => importBatch()} disabled={!parsedCount || checking}>Import {parsedCount || ''} magnet{parsedCount === 1 ? '' : 's'}</button></div>
     </section>
 
     {message && <p className={'ao-download-message'+(messageError ? ' is-error' : '')} role="status">{message}</p>}
