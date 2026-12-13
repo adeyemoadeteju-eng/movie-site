@@ -252,7 +252,7 @@ test('Downloads page restores the saved private catalogue', async ({ page }) => 
   await page.goto('/movie-site/#/downloads');
   await expect(page.getByRole('heading', { name: 'Downloads' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Sample Anime' })).toBeVisible();
-  await expect(page.getByText('No peers found', { exact: true })).toBeVisible();
+  await expect(page.getByText('Metadata found · no peers', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Check all' })).toBeEnabled();
   expect(pageErrors).toEqual([]);
 });
