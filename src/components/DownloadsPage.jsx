@@ -304,13 +304,8 @@ export default function DownloadsPage({ Header, Footer }) {
       setMessage(summary + ' No valid magnet links were found in those files.');
       setMessageError(true);
     } else {
-      const checkingNote = !session
-        ? ' Sign in to check peer availability. Each TXT file was imported in order.'
-        : availabilityPaused
-          ? ' Availability checking paused after a failed request for ' + availabilityFailureCount + ' magnets. All selected TXT files were still imported and saved. Use Check next 30 to resume checking.'
-          : ' Checked ' + checked + ' pending magnets. Each TXT file was handled in order.';
-      setMessage(summary + checkingNote);
-      setMessageError(readErrors > 0 || rejected > 0 || availabilityPaused);
+      setMessage(summary + ' Peer checks are not run during import. Use Check next 30 to check availability when you are ready.');
+      setMessageError(readErrors > 0 || rejected > 0);
     }
   }, [refreshItems]);
 

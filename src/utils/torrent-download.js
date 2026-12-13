@@ -1,7 +1,7 @@
 import { isSupabaseConfigured, supabase, supabasePublishableKey, supabaseUrl } from '../lib/supabase.js';
 import { updateTorrentLibraryEntry } from './torrent-library.js';
 
-const TORRENT_API = String(import.meta.env.VITE_TORRENT_SERVICE_URL || 'https://torrent-ntdm.onrender.com').replace(/\\/+$/, '');
+const TORRENT_API = String(import.meta.env.VITE_TORRENT_SERVICE_URL || 'https://torrent-ntdm.onrender.com').replace(/\/+$/, '');
 const PEER_CACHE_MS = 90_000;
 
 function peerCountOf(value) {
