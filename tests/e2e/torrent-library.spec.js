@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { classifyAnimeFile, classifyTorrentSource, organizeAnimeMedia } from '../../src/utils/anime-media-organizer.js'
 import { normalizeTorrentSource, parseTorrentBatch } from '../../src/utils/torrent-library.js'
+import { torrentIdentifierFromMagnet } from '../../server/torrent-identifiers.js'
 
 test('recognizes common anime episode filename formats', () => {
   expect(classifyAnimeFile('[SubsPlease] Frieren - 02 (1080p).mkv')).toMatchObject({
@@ -100,6 +101,20 @@ test('parses magnet links from text files with comments and adjacent entries', (
 
   expect(parseTorrentBatch(textFile)).toEqual([first, second]);
   expect(parseTorrentBatch(first + second)).toEqual([first, second]);
+});
+
+
+test('builds safe WebTorrent identifiers for hexadecimal and base32 BTIH magnets', () => {
+  const hexMagnet = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&tr=udp%3A%2F%2Ftracker.example%3A80';
+  const hexIdentifier = torrentIdentifierFromMagnet(hexMagnet);
+  expect(hexIdentifier?.infoHash).toBe('0123456789abcdef0123456789abcdef01234567');
+  expect(hexIdentifier?.infoHashBuffer).toHaveLength(20);
+  expect(hexIdentifier?.announce).toEqual(['udp://tracker.example:80']);
+
+  // Base32 "a" repeated 32 times represents twenty zero bytes.
+  const base32Identifier = torrentIdentifierFromMagnet('magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+  expect(base32Identifier?.infoHash).toBe('0000000000000000000000000000000000000000');
+  expect(base32Identifier?.infoHashBuffer).toHaveLength(20);
 });
 
 test('validates accepted magnet links', () => {
