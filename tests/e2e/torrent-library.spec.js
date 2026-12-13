@@ -289,7 +289,8 @@ test('episode Download selects the imported English torrent for that title and e
   await page.goto('/movie-site/#/anime/123');
   await expect(page.getByRole('heading', { name: 'Sample Anime' })).toBeVisible();
   await page.locator('.ao-episode-download-row').filter({ hasText: 'EP 2' }).getByRole('button', { name: 'Download', exact: true }).click();
-  await expect(page).toHaveURL(/#\/downloads\?.*autodownload=.*episode=2.*fileIndex=7/);
+  await expect(page).toHaveURL(/#\\/anime\\/123$/);
+  await expect(page.locator('.ao-anime-torrent-message')).toContainText('Sign in to AniOrbit');
 
   const queued = await page.evaluate(() => {
     const entries = JSON.parse(localStorage.getItem('aniorbit-torrent-library-v1') || '[]');
@@ -298,7 +299,8 @@ test('episode Download selects the imported English torrent for that title and e
   expect(queued?.organization).toMatchObject({
     title: 'Sample Anime',
     animeId: '123',
-    episode: 2
+    episode: 2,
+    fileIndex: 7
   });
 });
 
@@ -326,11 +328,81 @@ test('Downloads page restores the saved private catalogue', async ({ page }) => 
   await page.goto('/movie-site/#/downloads');
   await expect(page.getByRole('heading', { name: 'Downloads' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Sample Anime' })).toBeVisible();
+  await page.getByRole('button', { name: 'Manage saved releases' }).click();
   await expect(page.getByText('Metadata found · no peers', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Check next 30' })).toBeEnabled();
   expect(pageErrors).toEqual([]);
 });
 
+
+test('TV detail page no longer crashes on the missing download-form setter and keeps downloads on the title page', async ({ page }) => {
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.route('**/api/tv/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/tv/123')) {
+      return route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({
+          id: 123, name: 'Sample TV Show', original_name: 'Sample TV Show',
+          overview: 'A sample series.', poster_path: null, backdrop_path: null,
+          first_air_date: '2025-01-01',
+          seasons: [{ id: 1, season_number: 1, name: 'Season 1', episode_count: 2 }],
+          genres: [], vote_average: 8
+        })
+      });
+    }
+    if (url.pathname.endsWith('/season/1')) {
+      return route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ id: 1, season_number: 1, episodes: [{ id: 11, episode_number: 1, name: 'Pilot' }] })
+      });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) });
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem('aniorbit-torrent-library-v1', JSON.stringify([{
+      id: 'tv-sample-import',
+      name: 'Sample TV Show S01E01 ENG',
+      source: 'magnet:?xt=urn:btih:1123456789abcdef0123456789abcdef01234567&dn=Sample+TV+Show+S01E01+ENG',
+      availability: 'unknown',
+      peerCount: 0,
+      organization: { title: 'Sample TV Show', season: 1, episode: 1, mediaType: 'episode', languageHints: ['English'] }
+    }]));
+  });
+  await page.goto('/movie-site/#/tv/123');
+  await expect(page.getByRole('heading', { name: 'Sample TV Show' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download from library' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Download from library' }).click();
+  await expect(page).toHaveURL(/#\\/tv\\/123$/);
+  await expect(page.getByText('Sign in to AniOrbit')).toBeVisible();
+  expect(pageErrors).toEqual([]);
+});
+
+test('TXT import saves links without running availability checks automatically', async ({ page }) => {
+  let peerCheckRequests = 0;
+  await page.addInitScript(() => {
+    localStorage.setItem('sb-uuvwwthkrkkrqjroitbh-auth-token', JSON.stringify({
+      access_token: 'test-access-token', token_type: 'bearer', expires_in: 3600,
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      refresh_token: 'test-refresh-token', user: { id: 'test-user', aud: 'authenticated', role: 'authenticated' }
+    }));
+  });
+  await page.route('https://torrent-ntdm.onrender.com/healthz', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true })
+  }));
+  await page.route('https://torrent-ntdm.onrender.com/api/torrents/check', route => {
+    peerCheckRequests += 1;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ results: [] }) });
+  });
+  const magnet = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Import+Only+S01E01+ENG';
+  await page.goto('/movie-site/#/downloads');
+  await page.getByLabel('Add magnet text files').setInputFiles([
+    { name: 'import-only.txt', mimeType: 'text/plain', buffer: Buffer.from(magnet) }
+  ]);
+  await expect(page.getByRole('status').filter({ hasText: 'TXT import: 1/1 files processed' })).toContainText('1 new magnet added');
+  expect(peerCheckRequests).toBe(0);
+});
 
 test('Downloads page imports multiple TXT files sequentially and limits each file to 30 magnets', async ({ page }) => {
   await page.route('https://torrent-ntdm.onrender.com/healthz', route => route.fulfill({
@@ -344,6 +416,7 @@ test('Downloads page imports multiple TXT files sequentially and limits each fil
     { name: 'part-01.txt', mimeType: 'text/plain', buffer: Buffer.from(firstFileMagnets.join('\\n')) },
     { name: 'part-02.txt', mimeType: 'text/plain', buffer: Buffer.from(secondFileMagnets.join('\\n')) }
   ]);
+  await page.getByRole('button', { name: 'Manage saved releases' }).click();
   await expect(page.locator('.ao-download-item')).toHaveCount(32);
   await expect(page.getByRole('status').filter({ hasText: 'TXT import: 2/2 files processed' })).toContainText('1 extra magnet skipped');
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('aniorbit-torrent-library-v1') || '[]'));
@@ -384,6 +457,7 @@ test('organized episode files each have their own Download and Play buttons', as
     status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true })
   }));
   await page.goto('/movie-site/#/downloads');
+  await page.getByRole('button', { name: 'Show video files' }).click();
   const rows = page.locator('.ao-download-media-row');
   await expect(rows).toHaveCount(2);
   for (let index = 0; index < 2; index += 1) {
@@ -392,7 +466,7 @@ test('organized episode files each have their own Download and Play buttons', as
   }
 });
 
-test('episode download button appears automatically when an imported title finds peers', async ({ page }) => {
+test('episode download button appears for a saved match without checking peers on page load', async ({ page }) => {
   const magnet = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sample+Anime+S01E02+1080p+ENG+AAC';
   await page.addInitScript((source) => {
     localStorage.setItem('aniorbit-torrent-library-v1', JSON.stringify([{
@@ -435,7 +509,8 @@ test('episode download button appears automatically when an imported title finds
 
   await page.goto('/movie-site/#/anime/123');
   await expect(page.getByRole('heading', { name: 'Sample Anime' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Download', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toHaveCount(1);
+  await expect(page.getByText('Waiting for peers')).toHaveCount(0);
 
   await page.evaluate(() => {
     const items = JSON.parse(localStorage.getItem('aniorbit-torrent-library-v1') || '[]');
@@ -450,7 +525,7 @@ test('episode download button appears automatically when an imported title finds
   await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
 });
 
-test('normal catalogue search shows a download link under titles with a peer-ready imported release', async ({ page }) => {
+test('catalogue search renders cards without scanning the saved torrent library', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('aniorbit-torrent-library-v1', JSON.stringify([{
       id: 'search-ready-release',
@@ -489,7 +564,7 @@ test('normal catalogue search shows a download link under titles with a peer-rea
   await page.getByRole('searchbox', { name: 'Search Anime' }).fill('Sample Anime');
   await page.getByRole('button', { name: 'Search' }).click();
   await expect(page.getByRole('heading', { name: 'Results for “Sample Anime”' })).toBeVisible();
-  await expect(page.getByRole('link', { name: '↓ Download available' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '↓ Download available' })).toHaveCount(0);
 });
 
 
