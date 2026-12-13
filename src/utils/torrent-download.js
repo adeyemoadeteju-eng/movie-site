@@ -109,6 +109,14 @@ export async function startTorrentDownload(item, selection = {}, onStatus = () =
   }, token, 150_000);
 
   updateTorrentLibraryEntry(item.id, { lastDownloadAt: new Date().toISOString() });
+  const historyTitle = String(selection.title || organization.title || current.name || 'Download').slice(0, 180);
+  const { error: historyError } = await supabase.from('private_download_history').insert({
+    title: historyTitle,
+    file_name: String(result.fileName || 'Downloaded file').slice(0, 260),
+    size_bytes: Math.max(0, Number(result.size) || 0),
+    media_type: String(selection.mediaType || organization.mediaType || '').slice(0, 40) || null
+  });
+  if (historyError) console.warn('AniOrbit could not save private download history:', historyError.message);
   const anchor = document.createElement('a');
   anchor.href = TORRENT_API + result.downloadUrl;
   anchor.rel = 'noopener noreferrer';
