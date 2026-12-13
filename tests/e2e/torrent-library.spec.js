@@ -374,7 +374,7 @@ test('TV detail page no longer crashes on the missing download-form setter and k
   await expect(page.getByRole('heading', { name: 'Sample TV Show' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download from library' })).toBeEnabled();
   await page.getByRole('button', { name: 'Download from library' }).click();
-  await expect(page).toHaveURL(/#\\/tv\\/123$/);
+  await expect(page).toHaveURL(new RegExp('#/tv/123$'));
   await expect(page.getByText('Sign in to AniOrbit')).toBeVisible();
   expect(pageErrors).toEqual([]);
 });
