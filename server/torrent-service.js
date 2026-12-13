@@ -120,10 +120,22 @@ function normalizeMagnet(value) {
   if (source.length > 60_000 || !/^magnet:\?/i.test(source)) return '';
   try {
     const url = new URL(source);
-    const hash = url.searchParams.getAll('xt').find(item =>
+    // WebTorrent's magnet parser expects a literal, lowercase "xt=urn:btih:"
+    // field. URLSearchParams also accepts encoded/case-varied forms, so
+    // canonicalize that field before handing the URI to WebTorrent.
+    const hashTopic = [...url.searchParams.entries()].find(([key, item]) =>
+      key.toLowerCase() === 'xt' &&
       /^urn:btih:(?:[a-f0-9]{40}|[a-z2-7]{32})$/i.test(item)
-    );
-    return hash ? source : '';
+    )?.[1];
+    if (!hashTopic) return '';
+
+    const hash = hashTopic.slice('urn:btih:'.length).toLowerCase();
+    const remaining = new URLSearchParams();
+    for (const [key, item] of url.searchParams.entries()) {
+      if (key.toLowerCase() !== 'xt') remaining.append(key, item);
+    }
+    const extraParameters = remaining.toString();
+    return 'magnet:?xt=urn:btih:' + hash + (extraParameters ? '&' + extraParameters : '');
   } catch {
     return '';
   }
@@ -171,6 +183,9 @@ async function checkMagnets(sources) {
   // One WebTorrent client per batch avoids repeatedly booting DHT/tracker
   // connections for every magnet in the same import.
   const client = new WebTorrent();
+  client.on('error', error => {
+    console.warn('[torrent-check] WebTorrent client error:', error?.message || error);
+  });
   const entries = sources.map(source => {
     const normalized = normalizeMagnet(source);
     if (!normalized) {
@@ -277,6 +292,9 @@ async function startDownload(user, payload) {
   }
 
   const client = new WebTorrent();
+  client.on('error', error => {
+    console.warn('[torrent-download] WebTorrent client error:', error?.message || error);
+  });
   let torrent;
   try {
     torrent = client.add(source, { path: DOWNLOAD_ROOT });
