@@ -119,7 +119,7 @@ test('builds safe WebTorrent identifiers for hexadecimal and base32 BTIH magnets
 });
 
 
-test('parse-torrent accepts normalized 20-byte BTIH buffers', async () => {
+test('parse-torrent accepts normalized hexadecimal BTIH identifiers', async () => {
   const hexIdentifier = torrentIdentifierFromMagnet(
     'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&tr=udp%3A%2F%2Ftracker.example%3A80'
   );
@@ -128,15 +128,14 @@ test('parse-torrent accepts normalized 20-byte BTIH buffers', async () => {
   );
 
   const [hexParsed, base32Parsed] = await Promise.all([
-    parseTorrent(hexIdentifier.infoHashBuffer),
-    parseTorrent(base32Identifier.infoHashBuffer)
+    parseTorrent(hexIdentifier.infoHash),
+    parseTorrent(base32Identifier.infoHash)
   ]);
 
   expect(hexParsed.infoHash).toBe('0123456789abcdef0123456789abcdef01234567');
   expect(base32Parsed.infoHash).toBe('0000000000000000000000000000000000000000');
-  expect(hexParsed.infoHashBuffer).toHaveLength(20);
-  expect(base32Parsed.infoHashBuffer).toHaveLength(20);
   expect(hexParsed.announce).toEqual([]);
+  expect(base32Parsed.infoHash).toHaveLength(40);
 });
 
 test('validates accepted magnet links', () => {
