@@ -232,8 +232,20 @@ export function queueTorrentSource(value, label, organization = {}) {
     };
 
     if (existing) {
-      // Preserve the original entry. A separate-language release with a
-      // different info-hash is not a duplicate and remains selectable.
+      // Keep the original source/name in place, but enrich it with missing
+      // anime-page context when the same torrent is later attached to a title.
+      const previousOrganization = existing.organization || {};
+      existing.organization = { ...context, ...previousOrganization };
+      if (organization.animeId && !previousOrganization.animeId) {
+        existing.organization.animeId = String(organization.animeId);
+      }
+      if (organization.episode && !previousOrganization.episode) {
+        existing.organization.episode = Number(organization.episode);
+      }
+      if (organization.season && !previousOrganization.season) {
+        existing.organization.season = Number(organization.season);
+      }
+      saveTorrentLibrary(queue);
       return { ok: true, duplicate: true, entry: existing };
     }
 
