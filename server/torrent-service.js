@@ -172,11 +172,15 @@ async function checkMagnets(sources) {
       // Give WebTorrent an already-parsed identifier with the 20-byte hash
       // buffer so it never needs to decode the original magnet URI.
       return {
-        torrent: client.add(torrentId.infoHash, {
-          path: DOWNLOAD_ROOT,
+        torrent: client.add({
+          // WebTorrent 2.5 expects infoHash as a 20-byte Uint8Array on
+          // its parsed-object path. parse-torrent 11 returns a hex string
+          // for magnet identifiers, which causes arr2hex(undefined) in
+          // mixed dependency trees. Build the parsed identifier explicitly.
+          infoHash: Buffer.from(torrentId.infoHash, 'hex'),
           announce: torrentId.announce,
           urlList: torrentId.urlList
-        })
+        }, { path: DOWNLOAD_ROOT })
       };
     } catch (error) {
       return { result: { status: 'error', peerCount: 0, message: error.message || 'The magnet could not be checked.' } };
@@ -284,11 +288,11 @@ async function startDownload(user, payload) {
   try {
     const torrentId = torrentIdentifierFromMagnet(source);
     if (!torrentId) throw new Error('The magnet does not contain a valid 20-byte BitTorrent info-hash.');
-    torrent = client.add(torrentId.infoHash, {
-      path: DOWNLOAD_ROOT,
+    torrent = client.add({
+      infoHash: Buffer.from(torrentId.infoHash, 'hex'),
       announce: torrentId.announce,
       urlList: torrentId.urlList
-    });
+    }, { path: DOWNLOAD_ROOT });
     await waitForMetadata(torrent, METADATA_TIMEOUT_MS);
     const file = chooseFile(torrent, payload.episode, payload.title, payload.mediaType);
     for (const other of torrent.files || []) {
