@@ -165,7 +165,13 @@ async function checkMagnets(sources) {
       }
       // Give WebTorrent an already-parsed identifier with the 20-byte hash
       // buffer so it never needs to decode the original magnet URI.
-      return { torrent: client.add(torrentId, { path: DOWNLOAD_ROOT }) };
+      return {
+        torrent: client.add(torrentId.infoHashBuffer, {
+          path: DOWNLOAD_ROOT,
+          announce: torrentId.announce,
+          urlList: torrentId.urlList
+        })
+      };
     } catch (error) {
       return { result: { status: 'error', peerCount: 0, message: error.message || 'The magnet could not be checked.' } };
     }
@@ -272,7 +278,11 @@ async function startDownload(user, payload) {
   try {
     const torrentId = torrentIdentifierFromMagnet(source);
     if (!torrentId) throw new Error('The magnet does not contain a valid 20-byte BitTorrent info-hash.');
-    torrent = client.add(torrentId, { path: DOWNLOAD_ROOT });
+    torrent = client.add(torrentId.infoHashBuffer, {
+      path: DOWNLOAD_ROOT,
+      announce: torrentId.announce,
+      urlList: torrentId.urlList
+    });
     await waitForMetadata(torrent, METADATA_TIMEOUT_MS);
     const file = chooseFile(torrent, payload.episode, payload.title, payload.mediaType);
     for (const other of torrent.files || []) {
