@@ -41,8 +41,8 @@ function tvCacheTtl(path){
  if(path.startsWith('genre/'))return 24*60*60*1000;
  if(path.startsWith('trending/')||path.includes('/popular?'))return 5*60*1000;
  if(path.startsWith('search/')||path.startsWith('discover/'))return 2*60*1000;
- if(/^tv\\/\\d+\\/season\\//.test(path))return 30*60*1000;
- if(/^tv\\/\\d+$/.test(path)||/^movie\\/\\d+$/.test(path))return 30*60*1000;
+ if(path.startsWith('tv/') && path.includes('/season/'))return 30*60*1000;
+ if((path.startsWith('tv/')||path.startsWith('movie/')) && path.split('/').length===2 && Number(path.split('/')[1])>0)return 30*60*1000;
  return 3*60*1000;
 }
 
