@@ -4,7 +4,7 @@ const QUALITY_NOISE = /\b(?:2160p|1440p|1080p|720p|480p|360p|4k|8k|x264|x265|h26
 
 function cleanTitle(value) {
   return String(value || '')
-    .replace(/\.[a-z0-9]{2,5}$/i, '')
+    .replace(/\.(?:mp4|m4v|webm|ogv|ogg|mp3|m4a|aac|wav|flac|mov|mkv|avi)$/i, '')
     .replace(/^\[[^\]]+\]\s*/g, '')
     .replace(/\[[^\]]*\]|\([^)]*\)/g, ' ')
     .replace(QUALITY_NOISE, ' ')
