@@ -10,7 +10,7 @@ permissions:
   pages: write
   id-token: write
 concurrency:
-  group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'pages-release' || format('pages-{0}-{1}', github.event_name, github.ref) }}
+  group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'pages-publish-final' || format('pages-{0}-{1}', github.event_name, github.ref) }}
   cancel-in-progress: true
 jobs:
   build:
