@@ -1,15 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { classifyTorrentSource, organizeAnimeMedia } from '../utils/anime-media-organizer.js';
+import { organizeAnimeMedia } from '../utils/anime-media-organizer.js';
 import {
   parseTorrentBatch,
   readTorrentLibrary,
   queueTorrentSource,
-  queueTorrentSources,
   saveTorrentLibrary,
   updateTorrentLibraryEntry,
   removeTorrentLibraryEntry
 } from '../utils/torrent-library.js';
+import { importTxtFilesSequentially } from '../utils/txt-import.js';
 import { isSupabaseConfigured, supabase, supabasePublishableKey, supabaseUrl } from '../lib/supabase.js';
 
 const TORRENT_API = String(import.meta.env.VITE_TORRENT_SERVICE_URL || 'https://torrent-ntdm.onrender.com').replace(/\/+$/, '');
@@ -258,7 +258,7 @@ export default function DownloadsPage({ Header, Footer }) {
       setMessageError(true);
       return;
     }
-    if (files.some(file => !/\.txt$/i.test(file.name) && file.type !== 'text/plain')) {
+    if (files.some(file => !/\\.txt$/i.test(file.name) && file.type !== 'text/plain')) {
       setMessage('Please select plain-text .txt files only.');
       setMessageError(true);
       return;
@@ -273,58 +273,22 @@ export default function DownloadsPage({ Header, Footer }) {
     setFileImporting(true);
     setMessageError(false);
     setImportProgress({ fileNumber: 0, totalFiles: files.length, fileName: 'Starting…', added: 0, checked: 0 });
-    let added = 0, duplicates = 0, rejected = 0, detected = 0, skipped = 0, checked = 0;
-    let processedFiles = 0, readErrors = 0, stopped = false, stopReason = '';
-
+    let result;
     try {
-      // Process each selected TXT file fully before reading the next one.
-      for (let index = 0; index < files.length; index += 1) {
-        const file = files[index];
-        setImportProgress({ fileNumber: index + 1, totalFiles: files.length, fileName: file.name, added, checked });
-        let contents;
-        try {
-          contents = await file.text();
-        } catch {
-          readErrors += 1;
-          processedFiles += 1;
-          continue;
-        }
-
-        const allSources = parseTorrentBatch(contents);
-        detected += allSources.length;
-        const sources = allSources.slice(0, MAX_MAGNETS_PER_TEXT_FILE);
-        skipped += Math.max(0, allSources.length - MAX_MAGNETS_PER_TEXT_FILE);
-        const records = sources.map(source => {
-          const parsed = classifyTorrentSource(source);
-          return { source, label: parsed.title || parsed.releaseName, organization: { ...parsed, languageHints: parsed.audioLanguages || [] } };
-        });
-        const queued = queueTorrentSources(records);
-        if (!queued.ok) {
-          stopped = true;
-          stopReason = queued.reason || 'The library could not save more magnets.';
-          break;
-        }
-
-        added += queued.added.length;
-        duplicates += queued.duplicates.length;
-        rejected += queued.rejected;
-        processedFiles += 1;
-        refreshItems();
-        setImportProgress({ fileNumber: index + 1, totalFiles: files.length, fileName: file.name, magnetsInFile: sources.length, added, checked });
-
-        if (session && queued.pending.length) {
+      result = await importTxtFilesSequentially({
+        files,
+        refreshItems,
+        onProgress: progress => setImportProgress(progress),
+        checkEntries: session ? async (pending, file, index) => {
           setAutoChecking(true);
-          setMessage('TXT ' + (index + 1) + ' of ' + files.length + ': checking ' + queued.pending.length + ' magnet' + (queued.pending.length === 1 ? '' : 's') + ' from ' + file.name + '…');
-          const ok = await checkEntries(queued.pending);
-          setAutoChecking(false);
-          if (!ok) {
-            stopped = true;
-            stopReason = 'Availability checking stopped after a failed request. Magnets already imported are saved.';
-            break;
+          setMessage('TXT ' + (index + 1) + ' of ' + files.length + ': checking ' + pending.length + ' magnet' + (pending.length === 1 ? '' : 's') + ' from ' + file.name + '…');
+          try {
+            return await checkEntries(pending);
+          } finally {
+            setAutoChecking(false);
           }
-          checked += queued.pending.length;
-        }
-      }
+        } : undefined
+      });
     } finally {
       setAutoChecking(false);
       setFileImporting(false);
@@ -332,6 +296,7 @@ export default function DownloadsPage({ Header, Footer }) {
       refreshItems();
     }
 
+    const { added, duplicates, rejected, detected, skipped, checked, processedFiles, readErrors, stopped, stopReason, availabilityPaused, availabilityFailureCount } = result;
     const summary = 'TXT import: ' + processedFiles + '/' + files.length + ' files processed · ' + added + ' new magnets added'
       + (duplicates ? ' · ' + duplicates + ' duplicates skipped' : '')
       + (rejected ? ' · ' + rejected + ' not added (library limit)' : '')
@@ -345,10 +310,13 @@ export default function DownloadsPage({ Header, Footer }) {
       setMessage(summary + ' No valid magnet links were found in those files.');
       setMessageError(true);
     } else {
-      setMessage(summary + (session
-        ? ' Checked ' + checked + ' pending magnets. Each TXT file was handled in order.'
-        : ' Sign in to check peer availability. Each TXT file was imported in order.'));
-      setMessageError(readErrors > 0 || rejected > 0);
+      const checkingNote = !session
+        ? ' Sign in to check peer availability. Each TXT file was imported in order.'
+        : availabilityPaused
+          ? ' Availability checking paused after a failed request for ' + availabilityFailureCount + ' magnets. All selected TXT files were still imported and saved. Use Check next 30 to resume checking.'
+          : ' Checked ' + checked + ' pending magnets. Each TXT file was handled in order.';
+      setMessage(summary + checkingNote);
+      setMessageError(readErrors > 0 || rejected > 0 || availabilityPaused);
     }
   }, [session, checkEntries, refreshItems]);
 

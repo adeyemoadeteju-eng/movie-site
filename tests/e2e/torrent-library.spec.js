@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { classifyAnimeFile, classifyTorrentSource, organizeAnimeMedia } from '../../src/utils/anime-media-organizer.js'
+import { importTxtFilesSequentially } from '../../src/utils/txt-import.js'
 import { findTorrentForMedia, normalizeTorrentSource, parseTorrentBatch } from '../../src/utils/torrent-library.js'
 import { torrentIdentifierFromMagnet } from '../../server/torrent-identifiers.js'
 import parseTorrent from 'parse-torrent'
@@ -105,6 +106,39 @@ test('parses magnet links from text files with comments and adjacent entries', (
   expect(parseTorrentBatch(first + second)).toEqual([first, second]);
 });
 
+
+test('TXT import continues saving every file after an availability request fails', async () => {
+  const makeMagnet = number => 'magnet:?xt=urn:btih:' + number.toString(16).padStart(40, '0') + '&dn=Import+Series+S01E' + String(number).padStart(2, '0') + '+1080p';
+  const files = [1, 2, 3].map(number => ({
+    name: 'part-' + number + '.txt',
+    text: async () => makeMagnet(number)
+  }));
+  const saved = [];
+  let checkCalls = 0;
+  const result = await importTxtFilesSequentially({
+    files,
+    queueSources: records => {
+      const entries = records.map(record => ({ source: record.source }));
+      saved.push(...entries);
+      return { ok: true, added: entries, duplicates: [], rejected: 0, pending: entries };
+    },
+    checkEntries: async () => {
+      checkCalls += 1;
+      return false;
+    }
+  });
+
+  expect(result).toMatchObject({
+    added: 3,
+    detected: 3,
+    processedFiles: 3,
+    stopped: false,
+    availabilityPaused: true,
+    availabilityFailureCount: 1
+  });
+  expect(checkCalls).toBe(1);
+  expect(saved).toHaveLength(3);
+});
 
 test('builds safe WebTorrent identifiers for hexadecimal and base32 BTIH magnets', () => {
   const hexMagnet = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&tr=udp%3A%2F%2Ftracker.example%3A80';
