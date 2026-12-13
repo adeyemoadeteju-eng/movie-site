@@ -96,7 +96,7 @@ test('parses magnet links from text files with comments and adjacent entries', (
     '',
     '- Second release: ' + second,
     'Notes: imported from a .txt file'
-  ].join('\\n');
+  ].join('\n');
 
   expect(parseTorrentBatch(textFile)).toEqual([first, second]);
   expect(parseTorrentBatch(first + second)).toEqual([first, second]);
