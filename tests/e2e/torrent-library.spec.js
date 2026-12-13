@@ -327,8 +327,8 @@ test('Downloads page restores the saved private catalogue', async ({ page }) => 
   }));
   await page.goto('/movie-site/#/downloads');
   await expect(page.getByRole('heading', { name: 'Downloads' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Sample Anime' })).toBeVisible();
   await page.getByRole('button', { name: 'Manage saved releases' }).click();
+  await expect(page.getByRole('heading', { name: 'Sample Anime' })).toBeVisible();
   await expect(page.getByText('Metadata found · no peers', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Check next 30' })).toBeEnabled();
   expect(pageErrors).toEqual([]);
@@ -400,7 +400,7 @@ test('TXT import saves links without running availability checks automatically',
   await page.getByLabel('Add magnet text files').setInputFiles([
     { name: 'import-only.txt', mimeType: 'text/plain', buffer: Buffer.from(magnet) }
   ]);
-  await expect(page.getByRole('status').filter({ hasText: 'TXT import: 1/1 files processed' })).toContainText('1 new magnet added');
+  await expect(page.getByRole('status').filter({ hasText: 'TXT import: 1/1 files processed' })).toContainText('1 new magnets added');
   expect(peerCheckRequests).toBe(0);
 });
 
