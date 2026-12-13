@@ -24,10 +24,14 @@ export function normalizeTorrentSource(value) {
 export function parseTorrentBatch(value) {
   const input = String(value || '');
   const entries = new Map();
+  // Split at every magnet start so adjacent links work even without separators.
+  // Only read the URI token itself, allowing .txt files to contain headings,
+  // bullet points, comments, or other notes between magnet links.
   const chunks = input.split(/(?=magnet:\?)/i);
   for (const chunk of chunks) {
-    const candidate = chunk.trim().replace(/[\s,;]+$/g, '');
-    if (!/^magnet:\?/i.test(candidate)) continue;
+    const match = /^\s*(magnet:\?[^\s<>"'`]+)/i.exec(chunk);
+    if (!match) continue;
+    const candidate = match[1].replace(/[),;.!]+$/g, '');
     const source = normalizeTorrentSource(candidate);
     if (!source) continue;
     const hash = new URL(source).searchParams.getAll('xt')
