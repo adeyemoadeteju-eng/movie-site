@@ -85,7 +85,23 @@ test('parses magnets pasted back-to-back with no spaces or line breaks', () => {
   expect(parseTorrentBatch(first + '\n' + first + '\n' + third)).toEqual([first, third]);
 });
 
-test('validates accepted magnet links', () => {
+
+test('parses magnet links from text files with comments and adjacent entries', () => {
+  const first = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=First+Show+S01E01+ENG';
+  const second = 'magnet:?xt=urn:btih:1123456789abcdef0123456789abcdef01234567&dn=Second+Show+S01E02+ENG';
+  const textFile = [
+    '# My private torrent list',
+    'First release:',
+    first,
+    '',
+    '- Second release: ' + second,
+    'Notes: imported from a .txt file'
+  ].join('\\n');
+
+  expect(parseTorrentBatch(textFile)).toEqual([first, second]);
+  expect(parseTorrentBatch(first + second)).toEqual([first, second]);
+});
+\ntest('validates accepted magnet links', () => {
   const magnet = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sample'
 
   expect(normalizeTorrentSource(magnet)).toBe(magnet)
