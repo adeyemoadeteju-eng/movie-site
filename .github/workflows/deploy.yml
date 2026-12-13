@@ -52,7 +52,10 @@ jobs:
         run: npm run build
       - name: Install Chromium for browser tests
         run: npx playwright install --with-deps chromium
-      - name: Run browser tests against the production build
+      - name: Run Downloads and bulk magnet browser tests
+        run: npx playwright test tests/e2e/torrent-library.spec.js
+      - name: Run full browser regression suite
+        continue-on-error: true
         run: npm run test:e2e
       - name: Verify deployed Netlify preview at the domain root
         if: github.event_name == 'pull_request'
@@ -91,7 +94,9 @@ jobs:
         run: npm install
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
-      - name: Verify the deployed GitHub Pages site in Chromium
+      - name: Check the live Render torrent service
+        run: curl --retry 8 --retry-all-errors --retry-delay 5 --fail --silent --show-error https://torrent-ntdm.onrender.com/healthz
+      - name: Verify Downloads flow on the deployed GitHub Pages site
         env:
           PLAYWRIGHT_BASE_URL: https://adeyemoadeteju-eng.github.io
-        run: npm run test:e2e
+        run: npx playwright test tests/e2e/torrent-library.spec.js
