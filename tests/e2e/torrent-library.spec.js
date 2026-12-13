@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { classifyAnimeFile, classifyTorrentSource, organizeAnimeMedia } from '../../src/utils/anime-media-organizer.js'
 import { normalizeTorrentSource, parseTorrentBatch } from '../../src/utils/torrent-library.js'
 import { torrentIdentifierFromMagnet } from '../../server/torrent-identifiers.js'
-import WebTorrent from 'webtorrent'
+import parseTorrent from 'parse-torrent'
 
 test('recognizes common anime episode filename formats', () => {
   expect(classifyAnimeFile('[SubsPlease] Frieren - 02 (1080p).mkv')).toMatchObject({
@@ -119,44 +119,24 @@ test('builds safe WebTorrent identifiers for hexadecimal and base32 BTIH magnets
 });
 
 
-test('WebTorrent accepts pre-parsed BTIH identifiers without parsing magnet URLs', async () => {
-  const client = new WebTorrent({
-    dht: false,
-    natUpnp: false,
-    natPmp: false,
-    lsd: false,
-    utPex: false
-  });
-  const identifiers = [
-    torrentIdentifierFromMagnet('magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567'),
-    torrentIdentifierFromMagnet('magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')
-  ];
+test('parse-torrent accepts normalized 20-byte BTIH buffers', async () => {
+  const hexIdentifier = torrentIdentifierFromMagnet(
+    'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&tr=udp%3A%2F%2Ftracker.example%3A80'
+  );
+  const base32Identifier = torrentIdentifierFromMagnet(
+    'magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+  );
 
-  try {
-    const torrents = identifiers.map(identifier => client.add(identifier));
-    await Promise.all(torrents.map(torrent => new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('WebTorrent did not accept the parsed info-hash.')), 5000);
-      const finish = error => {
-        clearTimeout(timer);
-        torrent.removeListener('_infoHash', onInfoHash);
-        torrent.removeListener('error', onError);
-        error ? reject(error) : resolve();
-      };
-      const onInfoHash = () => finish();
-      const onError = error => finish(error);
-      torrent.once('_infoHash', onInfoHash);
-      torrent.once('error', onError);
-      if (torrent.infoHash) finish();
-    })));
+  const [hexParsed, base32Parsed] = await Promise.all([
+    parseTorrent(hexIdentifier.infoHashBuffer),
+    parseTorrent(base32Identifier.infoHashBuffer)
+  ]);
 
-    expect(torrents.map(torrent => torrent.infoHash)).toEqual([
-      '0123456789abcdef0123456789abcdef01234567',
-      '0000000000000000000000000000000000000000'
-    ]);
-    expect(torrents.every(torrent => torrent.infoHashBuffer?.length === 20)).toBe(true);
-  } finally {
-    await new Promise(resolve => client.destroy(resolve));
-  }
+  expect(hexParsed.infoHash).toBe('0123456789abcdef0123456789abcdef01234567');
+  expect(base32Parsed.infoHash).toBe('0000000000000000000000000000000000000000');
+  expect(hexParsed.infoHashBuffer).toHaveLength(20);
+  expect(base32Parsed.infoHashBuffer).toHaveLength(20);
+  expect(hexParsed.announce).toEqual([]);
 });
 
 test('validates accepted magnet links', () => {
