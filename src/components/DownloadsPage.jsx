@@ -75,6 +75,10 @@ export default function DownloadsPage({ Header, Footer }) {
   const [serviceCheckKey, setServiceCheckKey] = useState(0);
   const [expanded, setExpanded] = useState('');
   const [showLibrary, setShowLibrary] = useState(false);
+  const [languageFilter, setLanguageFilter] = useState('english');
+  const [privateHistory, setPrivateHistory] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
   const [showOrganized, setShowOrganized] = useState(false);
   const [libraryVisibleCount, setLibraryVisibleCount] = useState(50);
   const [activePlayer, setActivePlayer] = useState(null);
@@ -89,6 +93,20 @@ export default function DownloadsPage({ Header, Footer }) {
   ).length, [items]);
 
   const refreshItems = useCallback(() => setItems(readTorrentLibrary()), []);
+
+  const loadPrivateHistory = useCallback(async () => {
+    if (!supabase || !session?.user?.id) { setPrivateHistory([]); return; }
+    setHistoryLoading(true);
+    setHistoryError('');
+    const { data, error } = await supabase.from('private_download_history')
+      .select('id,title,file_name,size_bytes,media_type,created_at')
+      .order('created_at', { ascending: false }).limit(100);
+    if (error) setHistoryError('Your private download history could not be loaded.');
+    else setPrivateHistory(data || []);
+    setHistoryLoading(false);
+  }, [session?.user?.id]);
+
+  useEffect(() => { loadPrivateHistory(); }, [loadPrivateHistory]);
 
   useEffect(() => {
     if (!supabase) {
@@ -358,6 +376,16 @@ export default function DownloadsPage({ Header, Footer }) {
         mediaType: selection.mediaType || organization.mediaType || null
       });
       updateTorrentLibraryEntry(item.id, { lastDownloadAt: new Date().toISOString() });
+      if (session?.user?.id && supabase) {
+        const { error: historyInsertError } = await supabase.from('private_download_history').insert({
+          title: String(selection.title || organization.title || item.name || 'Download').slice(0, 180),
+          file_name: String(result.fileName || 'Downloaded file').slice(0, 260),
+          size_bytes: Math.max(0, Number(result.size) || 0),
+          media_type: String(selection.mediaType || organization.mediaType || '').slice(0, 40) || null
+        });
+        if (historyInsertError) setHistoryError('The download started, but AniOrbit could not save it to your private history.');
+        else loadPrivateHistory();
+      }
       refreshItems();
       const anchor = document.createElement('a');
       anchor.href = TORRENT_API + result.downloadUrl;
@@ -373,7 +401,7 @@ export default function DownloadsPage({ Header, Footer }) {
     } finally {
       setBusy(false);
     }
-  }, [busy, requestApi, refreshItems]);
+  }, [busy, requestApi, refreshItems, session?.user?.id, loadPrivateHistory]);
 
   const downloadOrganizedFile = useCallback((file) => {
     if (!file) return;
@@ -506,6 +534,31 @@ export default function DownloadsPage({ Header, Footer }) {
       <p className="ao-download-player-note">Video is streamed from the torrent with HTTP byte-range support, so seeking does not stop the torrent session. MKV and some HEVC files may still need a compatible player.</p>
     </section>}
 
+    <section className="ao-download-library ao-private-downloads">
+      <div className="ao-download-section-title">
+        <div><span className="ao-download-kicker">PRIVATE TO YOUR ACCOUNT</span><h2>My Downloads</h2></div>
+        <span className="ao-download-private-label">🔒 Only you</span>
+      </div>
+      {!session?.user?.id ? <p className="ao-download-footnote">Sign in to see your private download history. It is never shown on public profiles.</p> : <>
+        {historyError && <p className="ao-download-note" role="status">{historyError}</p>}
+        {historyLoading ? <p className="ao-download-footnote">Loading your private downloads…</p> : privateHistory.length ? <div className="ao-download-list">
+          {privateHistory.map(entry => <article className="ao-download-item" key={entry.id}>
+            <div className="ao-download-item-main">
+              <div className="ao-download-item-heading"><h3>{entry.title}</h3><span className="ao-download-status is-online">Started</span></div>
+              <p className="ao-download-release">{entry.file_name}</p>
+              <div className="ao-download-tags"><span>{formatBytes(entry.size_bytes)}</span><span>{new Date(entry.created_at).toLocaleString()}</span></div>
+            </div>
+            <button type="button" className="is-quiet" onClick={async () => {
+              const { error } = await supabase.from('private_download_history').delete().eq('id', entry.id);
+              if (!error) setPrivateHistory(current => current.filter(item => item.id !== entry.id));
+              else setHistoryError('Could not remove this history entry.');
+            }}>Remove</button>
+          </article>)}
+        </div> : <div className="ao-download-empty"><span>↓</span><h3>No downloads recorded yet</h3><p>Files you start from AniOrbit will appear here.</p></div>}
+      </>}
+      <p className="ao-download-footnote">This is private download history, not cloud storage. The actual files are saved by your browser to your device.</p>
+    </section>
+
     <section className="ao-download-library ao-download-organized">
       <div className="ao-download-section-title">
         <div><span className="ao-download-kicker">AUTOMATIC FILE SORTING</span><h2>Organized titles</h2></div>
@@ -536,7 +589,22 @@ export default function DownloadsPage({ Header, Footer }) {
         </div>
       </div>
       {showLibrary && (!items.length ? <div className="ao-download-empty"><span>↓</span><h3>Your catalogue is empty</h3><p>Paste your magnet links above to build your private download library.</p></div> :
-        <div className="ao-download-list">{items.slice(0,libraryVisibleCount).map(item => {
+        <div className="ao-download-language-filter">
+          <label htmlFor="ao-language-filter">Audio language</label>
+          <select id="ao-language-filter" value={languageFilter} onChange={event => { setLanguageFilter(event.target.value); setLibraryVisibleCount(50); }}>
+            <option value="english">English audio</option>
+            <option value="all">All languages</option>
+          </select>
+        </div>
+        {(() => {
+          const visibleItems = items.filter(item => {
+            if (languageFilter === 'all') return true;
+            const organization = item.organization || {};
+            const hints = organization.languageHints || organization.audioLanguages || [];
+            return hints.some(value => /^(?:english|eng|en)$/i.test(String(value)));
+          });
+          return <><p className="ao-download-footnote">{visibleItems.length} English-tagged releases shown. Spanish-only and untagged entries stay saved; choose All languages to view them.</p>
+          <div className="ao-download-list">{visibleItems.slice(0,libraryVisibleCount).map(item => {
           const organization = item.organization || {};
           const release = organization.releaseName || item.name;
           const languageHints = organization.languageHints || organization.audioLanguages || [];
@@ -556,9 +624,10 @@ export default function DownloadsPage({ Header, Footer }) {
               <button type="button" className="is-quiet" onClick={() => removeEntry(item.id)} disabled={busy}>Remove</button>
             </div>
           </article>;
-        })}</div>)}
-      {showLibrary && items.length > libraryVisibleCount && <button type="button" className="ao-download-toggle ao-download-show-more" onClick={() => setLibraryVisibleCount(count => count + 50)}>Show next {Math.min(50,items.length-libraryVisibleCount)} releases</button>}
+        })}</div>{visibleItems.length > libraryVisibleCount && <button type="button" className="ao-download-toggle ao-download-show-more" onClick={() => setLibraryVisibleCount(count => count + 50)}>Show next {Math.min(50,visibleItems.length-libraryVisibleCount)} releases</button>}</>;
+        })()}
+    </section> type="button" className="ao-download-toggle ao-download-show-more" onClick={() => setLibraryVisibleCount(count => count + 50)}>Show next {Math.min(50,items.length-libraryVisibleCount)} releases</button>}
     </section>
-    <p className="ao-download-footnote">Language labels are release-name hints, not verified audio-track data. “No peers found” means the service did not see peers during its check; it does not prove the source is permanently dead. Your catalogue is stored locally in this browser and is not shared between devices.</p>
+    <p className="ao-download-footnote">Language labels are release-name hints, not verified audio-track data. “No peers found” means the service did not see peers during its check; it does not prove the source is permanently dead. Your imported catalogue is stored locally in this browser. My Downloads is private to your signed-in account.</p>
   </main><Footer /></>;
 }
