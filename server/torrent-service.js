@@ -14,7 +14,8 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 const MAX_BODY_BYTES = 1_000_000;
 const MAX_BATCH = 30;
-const CHECK_TIMEOUT_MS = 18_000;
+const CHECK_TIMEOUT_MS = 6_500;
+const CHECK_SETTLE_MS = 1_000;
 const METADATA_TIMEOUT_MS = 120_000;
 const DOWNLOAD_LIFETIME_MS = 2 * 60 * 60 * 1000;
 const MAX_ACTIVE_DOWNLOADS = 2;
@@ -166,53 +167,60 @@ function waitForMetadata(torrent, timeoutMs) {
   });
 }
 
-async function withConcurrency(items, limit, task) {
-  const output = new Array(items.length);
-  let next = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
-      const index = next++;
-      try { output[index] = await task(items[index], index); }
-      catch (error) { output[index] = { status: 'error', message: error.message || 'Could not check this magnet.' }; }
+async function checkMagnets(sources) {
+  // One WebTorrent client per batch avoids repeatedly booting DHT/tracker
+  // connections for every magnet in the same import.
+  const client = new WebTorrent();
+  const entries = sources.map(source => {
+    const normalized = normalizeMagnet(source);
+    if (!normalized) {
+      return { result: { status: 'error', peerCount: 0, message: 'Invalid magnet link.' } };
+    }
+    try {
+      return { torrent: client.add(normalized, { path: DOWNLOAD_ROOT }) };
+    } catch (error) {
+      return { result: { status: 'error', peerCount: 0, message: error.message || 'The magnet could not be checked.' } };
     }
   });
-  await Promise.all(workers);
-  return output;
-}
 
-async function checkMagnet(source) {
-  const probe = new WebTorrent();
-  let torrent;
   try {
-    torrent = probe.add(source, { path: DOWNLOAD_ROOT });
-    const startedAt = Date.now();
-    try {
-      await waitForMetadata(torrent, CHECK_TIMEOUT_MS);
-      const peerWait = Math.max(0, 5000 - (Date.now() - startedAt));
-      if (peerWait) await new Promise(resolve => setTimeout(resolve, peerWait));
-      const peers = Number(torrent.numPeers || 0);
+    await Promise.all(entries.map(async entry => {
+      if (!entry.torrent) return;
+      try {
+        await waitForMetadata(entry.torrent, CHECK_TIMEOUT_MS);
+        entry.metadataReady = true;
+      } catch (error) {
+        entry.error = error;
+      }
+    }));
+
+    // Give newly discovered peers a brief moment to finish their handshakes.
+    await new Promise(resolve => setTimeout(resolve, CHECK_SETTLE_MS));
+
+    return entries.map(entry => {
+      if (entry.result) return entry.result;
+      const torrent = entry.torrent;
+      const peerCount = Number(torrent.numPeers || 0);
+      if (!entry.metadataReady) {
+        return {
+          status: 'unreachable',
+          peerCount,
+          message: 'No metadata response within 6.5 seconds. This does not prove the torrent is permanently dead.',
+          checkedAt: new Date().toISOString()
+        };
+      }
       return {
-        status: peers > 0 ? 'online' : 'no-peers',
-        peerCount: peers,
+        status: peerCount > 0 ? 'online' : 'no-peers',
+        peerCount,
         progress: Number(torrent.progress || 0),
         files: (torrent.files || []).slice(0, 80).map((file, index) => ({
           index, name: String(file.name || '').slice(0, 260), size: Number(file.length || 0)
         })),
         checkedAt: new Date().toISOString()
       };
-    } catch {
-      return {
-        status: 'unreachable',
-        peerCount: Number(torrent?.numPeers || 0),
-        message: 'No metadata or peers responded during this check. This does not prove the torrent is permanently dead.',
-        checkedAt: new Date().toISOString()
-      };
-    }
-  } catch (error) {
-    return { status: 'error', peerCount: 0, message: error.message || 'The magnet could not be checked.', checkedAt: new Date().toISOString() };
+    });
   } finally {
-    destroyTorrent(torrent);
-    try { await new Promise(resolve => probe.destroy(resolve)); } catch {}
+    try { await new Promise(resolve => client.destroy(resolve)); } catch {}
   }
 }
 
@@ -312,6 +320,14 @@ async function handle(req, res) {
   }
 
   const url = new URL(req.url || '/', 'http://localhost');
+  if (req.method === 'GET' && url.pathname === '/') {
+    return send(res, 200, {
+      ok: true,
+      service: 'AniOrbit torrent service',
+      message: 'The download API is running. Open AniOrbit to import and manage magnets.',
+      health: '/healthz'
+    });
+  }
   if (req.method === 'GET' && url.pathname === '/healthz') {
     return send(res, 200, { ok: true, service: 'AniOrbit torrent service', engine: 'server-side', activeDownloads: downloads.size });
   }
@@ -358,10 +374,7 @@ async function handle(req, res) {
       const raw = Array.isArray(body.sources) ? body.sources.slice(0, MAX_BATCH) : [];
       if (!raw.length) return send(res, 400, { error: 'Paste one or more magnet links first.' });
       const sources = raw.map(normalizeMagnet);
-      const results = await withConcurrency(sources, 4, async source => {
-        if (!source) return { status: 'error', peerCount: 0, message: 'Invalid magnet link.' };
-        return checkMagnet(source);
-      });
+      const results = await checkMagnets(sources);
       return send(res, 200, { results });
     }
 
