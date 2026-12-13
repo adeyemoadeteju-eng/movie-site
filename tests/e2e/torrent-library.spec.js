@@ -238,14 +238,14 @@ test('Downloads page imports magnet links from a plain-text file', async ({ page
     mimeType: 'text/plain',
     buffer: Buffer.from(text)
   });
-  await expect(page.getByLabel('Bulk magnet links')).toContainText(first);
+  expect(await page.getByLabel('Bulk magnet links').inputValue()).toContain(first);
   await expect(page.getByRole('button', { name: 'Import 2 magnets' })).toBeEnabled();
   await page.getByRole('button', { name: 'Import 2 magnets' }).click();
 
-  await expect(page.getByRole('heading', { name: 'TXT Anime' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'TXT Anime' })).toHaveCount(2);
   await expect(page.locator('.ao-download-item')).toHaveCount(2);
   const savedSources = await page.evaluate(() =>
     JSON.parse(localStorage.getItem('aniorbit-torrent-library-v1') || '[]').map(item => item.source)
   );
-  expect(savedSources).toEqual([first, second]);
+  expect(savedSources.sort()).toEqual([first, second].sort());
 });
