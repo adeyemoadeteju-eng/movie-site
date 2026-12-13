@@ -1,6 +1,7 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Link,useNavigate,useParams,useSearchParams} from 'react-router-dom';
 import { findTorrentForMedia, queueTorrentSource } from '../utils/torrent-library.js';
+import { startTorrentDownload } from '../utils/torrent-download.js';
 
 const SHOWS_KEY='aniorbit-owned-tv-shows-v1';
 const MOVIES_KEY='aniorbit-owned-tv-movies-v1';
@@ -100,6 +101,7 @@ export default function TvShowsPage({Header,Footer}){
  const [movies,setMovies]=useState(readMovies);
  const [downloadStatus,setDownloadStatus]=useState('');
  const [downloadError,setDownloadError]=useState('');
+ const [downloadBusy,setDownloadBusy]=useState(false);
  const [settings,setSettings]=useState(readSettings);
  const [settingsDraft,setSettingsDraft]=useState(readSettings);
  const [settingsOpen,setSettingsOpen]=useState(false);
@@ -208,7 +210,8 @@ export default function TvShowsPage({Header,Footer}){
   return()=>{active=false;};
  },[id,isDetail]);
  useEffect(()=>{
-  setDownloadFormOpen(false);setDownloadUrl('');setDownloadLabel('');setDownloadQuality('Original');setDownloadError('');setDownloadStatus('');
+  setDownloadError('');
+  setDownloadStatus('');
  },[id,movieId,seasonNumber,episodeNumber]);
  useEffect(()=>{
   if(!isMovieDetail||!movieId)return;
@@ -343,47 +346,65 @@ useEffect(()=>{
   return()=>{active=false;controller.abort();};
  },[selectedGenre]);
 
- const downloadFromLibrary=(kind)=>{
+ const downloadFromLibrary=async(kind)=>{
+  if(downloadBusy)return;
   const media=kind==='movie'?movieDetail:detail;
   if(!media){setDownloadError('Open the title details first.');return;}
   const name=kind==='movie'?movieName(media):showName(media);
+  const episode=kind==='movie'?null:episodeNumber;
   const result=findTorrentForMedia({
    titles:[name],
-   episode:kind==='movie'?null:episodeNumber,
+   episode,
    mediaType:kind==='movie'?'movie':'episode',
-   requireEnglish:true
+   requireEnglish:true,
+   requirePeers:false
   });
   if(result.status!=='match'){
    setDownloadError(result.status==='no-english'
     ?'A matching title is saved, but no imported release is tagged English.'
     :result.status==='wrong-episode'
      ?'There is no imported release matching this episode.'
-     :'No matching release is in your imported Downloads catalogue yet.');
+     :'No matching release is in your saved library yet.');
    setDownloadStatus('');
    return;
   }
-  const queued=queueTorrentSource(result.item.source,result.item.name||result.parsed.releaseName,{
+  const organization={
    ...(result.organization||{}),
    title:name,
    animeId:(kind==='movie'?'movie:':'tv:')+String(kind==='movie'?movieId:id),
-   episode:kind==='movie'?null:episodeNumber,
+   episode,
    mediaType:kind==='movie'?'movie':'episode',
-   languageHints:result.organization?.languageHints||result.parsed.audioLanguages||[]
-  });
+   languageHints:result.organization?.languageHints||result.parsed.audioLanguages||[],
+   fileIndex:result.matchedFile?.index!==undefined&&result.matchedFile?.index!==null?Number(result.matchedFile.index):result.organization?.fileIndex
+  };
+  const queued=queueTorrentSource(result.item.source,result.item.name||result.parsed.releaseName,organization);
   if(!queued.ok){setDownloadError(queued.reason||'The release could not be queued.');return;}
+  setDownloadBusy(true);
   setDownloadError('');
-  setDownloadStatus('Matched '+(result.parsed.releaseName||result.item.name)+'. Opening Downloads…');
-  navigate('/downloads?autodownload='+encodeURIComponent(queued.entry.id));
+  setDownloadStatus('');
+  try{
+   const started=await startTorrentDownload(queued.entry,{
+    title:result.matchedFile?.name||result.parsed.releaseName||queued.entry.name,
+    episode,
+    fileIndex:organization.fileIndex,
+    mediaType:organization.mediaType
+   },setDownloadStatus);
+   setDownloadStatus('Download started: '+started.fileName+'. Your browser will save the file.');
+  }catch(error){
+   setDownloadError(error.message||'The download could not be started.');
+  }finally{
+   setDownloadBusy(false);
+  }
  };
  const downloadPanel=(kind,heading,description)=>(
   <section className="ao-tv-download-panel" aria-label={heading}>
    <div className="ao-tv-download-heading">
     <div><span className="ao-tv-eyebrow">YOUR IMPORTED LIBRARY</span><h3>{heading}</h3><p>{description}</p></div>
-    <button type="button" className="ao-tv-action-primary" onClick={()=>downloadFromLibrary(kind)}>Download from library</button>
+    <button type="button" className="ao-tv-action-primary" onClick={()=>downloadFromLibrary(kind)} disabled={downloadBusy}>{downloadBusy?'Preparing…':'Download from library'}</button>
    </div>
    {downloadError&&<p className="ao-tv-download-message is-error" role="alert">{downloadError}</p>}
    {downloadStatus&&<p className="ao-tv-download-message" role="status">{downloadStatus}</p>}
-   <p className="ao-tv-download-footnote">Paste magnets once in Downloads. AniOrbit matches the title and selected episode, preferring releases tagged English.</p>
+   <p className="ao-tv-download-footnote">Peer availability is checked only when you press Download. Matching releases stay saved in your library.</p>
   </section>
  );
  const scrollToCatalogue=()=>{if(catalogueRef.current)catalogueRef.current.scrollIntoView({behavior:reducedMotion()?'auto':'smooth',block:'start'});};
