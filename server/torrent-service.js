@@ -150,6 +150,34 @@ function getInfoHash(source) {
   }
 }
 
+function getTorrentOptions(source) {
+  const url = new URL(source);
+  const trackerUrls = url.searchParams.getAll('tr')
+    .filter(value => {
+      try {
+        return ['udp:', 'http:', 'https:', 'ws:', 'wss:'].includes(new URL(value).protocol);
+      } catch {
+        return false;
+      }
+    })
+    .slice(0, 50);
+  const webSeeds = [...url.searchParams.getAll('ws'), ...url.searchParams.getAll('as')]
+    .filter(value => {
+      try {
+        return ['http:', 'https:'].includes(new URL(value).protocol);
+      } catch {
+        return false;
+      }
+    })
+    .slice(0, 20);
+
+  return {
+    path: DOWNLOAD_ROOT,
+    announce: [...new Set(trackerUrls)],
+    urlList: [...new Set(webSeeds)]
+  };
+}
+
 function destroyTorrent(torrent) {
   if (!torrent || torrent.destroyed) return;
   try {
@@ -192,7 +220,13 @@ async function checkMagnets(sources) {
       return { result: { status: 'error', peerCount: 0, message: 'Invalid magnet link.' } };
     }
     try {
-      return { torrent: client.add(normalized, { path: DOWNLOAD_ROOT }) };
+      const infoHash = getInfoHash(normalized);
+      if (!infoHash) {
+        return { result: { status: 'error', peerCount: 0, message: 'The magnet does not contain a supported BitTorrent info-hash.' } };
+      }
+      // Pass a plain hash into WebTorrent instead of its full magnet URI.
+      // This avoids a parser crash seen with some valid imported magnet formats.
+      return { torrent: client.add(infoHash, getTorrentOptions(normalized)) };
     } catch (error) {
       return { result: { status: 'error', peerCount: 0, message: error.message || 'The magnet could not be checked.' } };
     }
@@ -297,7 +331,9 @@ async function startDownload(user, payload) {
   });
   let torrent;
   try {
-    torrent = client.add(source, { path: DOWNLOAD_ROOT });
+    const infoHash = getInfoHash(source);
+    if (!infoHash) throw new Error('The magnet does not contain a supported BitTorrent info-hash.');
+    torrent = client.add(infoHash, getTorrentOptions(source));
     await waitForMetadata(torrent, METADATA_TIMEOUT_MS);
     const file = chooseFile(torrent, payload.episode, payload.title, payload.mediaType);
     for (const other of torrent.files || []) {
