@@ -2793,3 +2793,10 @@ body{background:#101113}
  .ao-download-library-actions{justify-content:flex-start}
  .ao-download-section-title{align-items:flex-start;flex-direction:column}
 }
+
+/* Private download history and release-language controls */
+.ao-download-private-label{display:inline-flex;align-items:center;gap:7px;padding:7px 10px;border:1px solid rgba(139,132,210,.22);border-radius:6px;background:rgba(139,132,210,.08);color:#c9c4f4;font-size:11px;font-weight:700;white-space:nowrap}
+.ao-download-language-filter{display:flex;align-items:center;gap:10px;margin:16px 0;color:var(--muted);font-size:12px}
+.ao-download-language-filter select{min-width:150px;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:#1a1d26;color:#f0eff8;font:inherit}
+.ao-private-downloads{margin-bottom:24px}
+@media(max-width:640px){.ao-download-language-filter{align-items:flex-start;flex-direction:column}.ao-download-language-filter select{width:100%}}
