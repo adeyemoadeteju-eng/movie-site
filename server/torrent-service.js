@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import WebTorrent from 'webtorrent';
 import { classifyAnimeFile } from '../src/utils/anime-media-organizer.js';
+import { normalizeTorrentMagnet, torrentIdentifierFromMagnet } from './torrent-identifiers.js';
 
 const PORT = Number(process.env.PORT || 10000);
 const DOWNLOAD_ROOT = path.join(os.tmpdir(), 'aniorbit-torrent-downloads');
@@ -115,68 +116,6 @@ async function authenticate(req) {
   }
 }
 
-function normalizeMagnet(value) {
-  const source = String(value || '').trim();
-  if (source.length > 60_000 || !/^magnet:\?/i.test(source)) return '';
-  try {
-    const url = new URL(source);
-    // WebTorrent's magnet parser expects a literal, lowercase "xt=urn:btih:"
-    // field. URLSearchParams also accepts encoded/case-varied forms, so
-    // canonicalize that field before handing the URI to WebTorrent.
-    const hashTopic = [...url.searchParams.entries()].find(([key, item]) =>
-      key.toLowerCase() === 'xt' &&
-      /^urn:btih:(?:[a-f0-9]{40}|[a-z2-7]{32})$/i.test(item)
-    )?.[1];
-    if (!hashTopic) return '';
-
-    const hash = hashTopic.slice('urn:btih:'.length).toLowerCase();
-    const remaining = new URLSearchParams();
-    for (const [key, item] of url.searchParams.entries()) {
-      if (key.toLowerCase() !== 'xt') remaining.append(key, item);
-    }
-    const extraParameters = remaining.toString();
-    return 'magnet:?xt=urn:btih:' + hash + (extraParameters ? '&' + extraParameters : '');
-  } catch {
-    return '';
-  }
-}
-
-function getInfoHash(source) {
-  try {
-    const topic = new URL(source).searchParams.getAll('xt').find(item => /^urn:btih:/i.test(item));
-    return topic ? topic.slice(9).toLowerCase() : '';
-  } catch {
-    return '';
-  }
-}
-
-function getTorrentOptions(source) {
-  const url = new URL(source);
-  const trackerUrls = url.searchParams.getAll('tr')
-    .filter(value => {
-      try {
-        return ['udp:', 'http:', 'https:', 'ws:', 'wss:'].includes(new URL(value).protocol);
-      } catch {
-        return false;
-      }
-    })
-    .slice(0, 50);
-  const webSeeds = [...url.searchParams.getAll('ws'), ...url.searchParams.getAll('as')]
-    .filter(value => {
-      try {
-        return ['http:', 'https:'].includes(new URL(value).protocol);
-      } catch {
-        return false;
-      }
-    })
-    .slice(0, 20);
-
-  return {
-    path: DOWNLOAD_ROOT,
-    announce: [...new Set(trackerUrls)],
-    urlList: [...new Set(webSeeds)]
-  };
-}
 
 function destroyTorrent(torrent) {
   if (!torrent || torrent.destroyed) return;
@@ -215,18 +154,18 @@ async function checkMagnets(sources) {
     console.warn('[torrent-check] WebTorrent client error:', error?.message || error);
   });
   const entries = sources.map(source => {
-    const normalized = normalizeMagnet(source);
+    const normalized = normalizeTorrentMagnet(source);
     if (!normalized) {
       return { result: { status: 'error', peerCount: 0, message: 'Invalid magnet link.' } };
     }
     try {
-      const infoHash = getInfoHash(normalized);
-      if (!infoHash) {
-        return { result: { status: 'error', peerCount: 0, message: 'The magnet does not contain a supported BitTorrent info-hash.' } };
+      const torrentId = torrentIdentifierFromMagnet(normalized);
+      if (!torrentId) {
+        return { result: { status: 'error', peerCount: 0, message: 'The magnet does not contain a valid 20-byte BitTorrent info-hash.' } };
       }
-      // Pass a plain hash into WebTorrent instead of its full magnet URI.
-      // This avoids a parser crash seen with some valid imported magnet formats.
-      return { torrent: client.add(infoHash, getTorrentOptions(normalized)) };
+      // Give WebTorrent an already-parsed identifier with the 20-byte hash
+      // buffer so it never needs to decode the original magnet URI.
+      return { torrent: client.add(torrentId, { path: DOWNLOAD_ROOT }) };
     } catch (error) {
       return { result: { status: 'error', peerCount: 0, message: error.message || 'The magnet could not be checked.' } };
     }
@@ -318,7 +257,7 @@ async function startDownload(user, payload) {
     throw error;
   }
 
-  const source = normalizeMagnet(payload.source);
+  const source = normalizeTorrentMagnet(payload.source);
   if (!source) {
     const error = new Error('A valid magnet link is required.');
     error.status = 400;
@@ -331,9 +270,9 @@ async function startDownload(user, payload) {
   });
   let torrent;
   try {
-    const infoHash = getInfoHash(source);
-    if (!infoHash) throw new Error('The magnet does not contain a supported BitTorrent info-hash.');
-    torrent = client.add(infoHash, getTorrentOptions(source));
+    const torrentId = torrentIdentifierFromMagnet(source);
+    if (!torrentId) throw new Error('The magnet does not contain a valid 20-byte BitTorrent info-hash.');
+    torrent = client.add(torrentId, { path: DOWNLOAD_ROOT });
     await waitForMetadata(torrent, METADATA_TIMEOUT_MS);
     const file = chooseFile(torrent, payload.episode, payload.title, payload.mediaType);
     for (const other of torrent.files || []) {
