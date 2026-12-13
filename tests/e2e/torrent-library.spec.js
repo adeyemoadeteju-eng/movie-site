@@ -216,3 +216,36 @@ test('Downloads page restores the saved private catalogue', async ({ page }) => 
   expect(pageErrors).toEqual([]);
 });
 
+
+test('Downloads page imports magnet links from a plain-text file', async ({ page }) => {
+  await page.route('https://torrent-ntdm.onrender.com/healthz', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true })
+  }));
+
+  const first = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=TXT+Anime+S01E01+1080p+ENG';
+  const second = 'magnet:?xt=urn:btih:1123456789abcdef0123456789abcdef01234567&dn=TXT+Anime+S01E02+1080p+ENG';
+  const text = [
+    '# AniOrbit magnet list',
+    'First episode',
+    first,
+    'Second episode: ' + second,
+    '# Notes are ignored by the parser'
+  ].join('\\n');
+
+  await page.goto('/movie-site/#/downloads');
+  await page.getByLabel('Add magnet text files').setInputFiles({
+    name: 'my-magnets.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(text)
+  });
+  await expect(page.getByLabel('Bulk magnet links')).toContainText(first);
+  await expect(page.getByRole('button', { name: 'Import 2 magnets' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Import 2 magnets' }).click();
+
+  await expect(page.getByRole('heading', { name: 'TXT Anime' })).toBeVisible();
+  await expect(page.locator('.ao-download-item')).toHaveCount(2);
+  const savedSources = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('aniorbit-torrent-library-v1') || '[]').map(item => item.source)
+  );
+  expect(savedSources).toEqual([first, second]);
+});
